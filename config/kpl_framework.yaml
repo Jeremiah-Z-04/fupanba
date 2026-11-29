@@ -1,8 +1,8 @@
 meta:
   source: 开盘啦题材框架-可导入.txt
-  generated: 2026-10-30 13:33
-  theme_count: 241
-  sub_count: 461
+  generated: 2026-11-09 12:27
+  theme_count: 243
+  sub_count: 460
   note: 由 build_kpl_framework.py 生成，勿手工编辑；改框架请改源文件后重跑
 themes:
   机器人概念:
@@ -70,24 +70,25 @@ themes:
   - 底盘
   - 电子后视镜
   - 轮胎
-  通信:
-  - PCB
+  光通信:
   - 光模块
-  - 覆铜板
   - 光纤概念
-  - PCB设备
   - CPO/MPO
-  - 交换机
-  - 电子树脂
   - OCS交换机
-  - 电磁屏蔽
+  PCB概念:
   - 电子布
-  - 高速连接
+  - 覆铜板
   - PCB铜箔
+  - 电子树脂
+  - PCB设备
+  通信:
   - 6G
   - 5G
   - CPC
   - RDMA
+  - 高速连接
+  - 电磁屏蔽
+  - 交换机
   AI应用:
   - AI视频
   - AI医疗

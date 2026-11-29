@@ -85,10 +85,12 @@ export:
   ths:
     dir: exports/ths             # 相对 data_dir
     keep_days: 7                 # 保留最近 N 个日期目录，超出自动清理
+    max_days: 5                  # 「合并最近 N 个交易日」上限（跨日合并导出；一周内持续题材才有合并价值）
     min_members: 2               # 「全部题材」只导 ≥2 只的题材（实测 49 个里 37 个只有 1 只）
-    max_themes: 30               # 「全部题材」安全上限（最忙的一天曾 103 个题材）
+    max_themes: 30               # 「全部题材」安全上限（最忙的一天曾 103 个题材；跨日按题材名合并，数量不随天数增长）
     txt_chunk: 0                 # 0 = 一个题材一个 txt 不分卷（200 字是粘贴框限制，与文件上传无关）
     img_chunk: 12                # 每张图片的代码数（同花顺图片识别实测 10~20 只稳）
+    img_max_batches: 40          # 单次出图张数上限（与 /api/export/ths/image 的硬上限对齐，超出截断并提示）
     img_font_px: 40              # 图内字号
     img_line_px: 56              # 行高（1.4 倍，再小容易把两行识别成一行）
     img_pad_px: 36               # 四周留白
@@ -292,3 +294,7 @@ volume:
   backfill_days: 20           # 首次回补交易日数
   backfill_workers: 8         # 回补并发（_request 线程安全）
   backfill_qps: 12            # 全局请求速率上限，撞 429 就调低
+  dragon_days: 30             # 爆量龙滚动窗口（交易日）
+  dragon_mult: 2              # 爆量龙倍数：涨停日量 >= 前5日最高量 × 此值
+  dragon_mv_min: 30           # 爆量龙流通市值下限（亿）
+  dragon_mv_max: 100          # 爆量龙流通市值上限（亿）

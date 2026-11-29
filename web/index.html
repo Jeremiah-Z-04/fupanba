@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="app-version" content="27">
+<meta name="app-version" content="30">
 <meta name="theme-color" content="#0f0f14" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@ window.addEventListener("unhandledrejection", (e) => {
 </script>
 
 <title>复盘吧 · ThemeHunter</title>
-<link rel="stylesheet" href="/static/style.css?v=38">
+<link rel="stylesheet" href="/static/style.css?v=45">
 <script src="/static/anime.min.js"></script>
 </head>
 <body>
@@ -69,12 +69,14 @@ window.addEventListener("unhandledrejection", (e) => {
     <div class="seg left-scope" id="viewScope">
       <button class="seg-btn on" data-view="zt" title="涨停股按题材归类的板块排行">涨停题材</button>
       <button class="seg-btn" data-view="burst" title="当日成交量达到前5日最低量 2/3 倍的股票，按题材归类">爆量题材</button>
+      <button class="seg-btn" data-view="dragon" title="近30个交易日内出现过「涨停且成交量≥前5日最高量2倍」的股票池（流通市值30-100亿，剔除创/科/ST、连板兑现、破信号低点）">爆量龙</button>
     </div>
     <div class="seg seg-mult" id="burstMult" hidden>
       <button class="seg-btn on" data-mult="2">≥2倍</button>
       <button class="seg-btn" data-mult="3">≥3倍</button>
     </div>
     <div class="bd-hint" id="burstHint" hidden></div>
+    <div class="bd-hint" id="dragonHint" hidden></div>
 
     <div class="breadth" id="breadth">
       <div class="bd-card" id="bdUpCard">
@@ -139,11 +141,23 @@ window.addEventListener("unhandledrejection", (e) => {
         <div class="note-history" id="noteHistory" hidden></div>
       </div>
     </div>
+    <div class="leader-sort-bar" id="leaderSortBar">
+      <span class="lsb-label">排序</span>
+      <button class="lsb-btn" data-sort="rank">龙序</button>
+      <button class="lsb-btn" data-sort="lianban">连板</button>
+      <button class="lsb-btn" data-sort="high_pct">涨幅</button>
+      <button class="lsb-btn" data-sort="fd_ratio">封单</button>
+      <button class="lsb-btn sorted" data-sort="zt_time">时间</button>
+    </div>
     <table id="leaderTable">
       <thead>
         <tr>
-          <th>排序</th><th>股票</th><th>连板</th><th>涨幅</th>
-          <th>封单占比</th><th>涨停时间</th>
+          <th data-sort="rank" title="点一下恢复龙序（连板高度 > 上板时间 > 涨幅…）">排序</th>
+          <th>股票</th>
+          <th data-sort="lianban" title="按连板高度排序">连板</th>
+          <th data-sort="high_pct" title="按当日涨幅排序">涨幅</th>
+          <th data-sort="fd_ratio" title="按封单占流通市值比例排序">封单占比</th>
+          <th data-sort="zt_time" title="按上板时间排序，早的在前">涨停时间</th>
         </tr>
       </thead>
       <tbody></tbody>
@@ -153,6 +167,15 @@ window.addEventListener("unhandledrejection", (e) => {
         <tr>
           <th>股票</th><th>涨幅</th><th>今日量</th>
           <th>基准量</th><th>倍数</th><th>基准日</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <table id="dragonTable" hidden>
+      <thead>
+        <tr>
+          <th>股票</th><th>符合条件日期</th><th>倍数</th><th>流通市值</th><th>信号低点</th>
+          <th>连板</th><th>涨停时间</th><th>涨停原因</th>
         </tr>
       </thead>
       <tbody></tbody>
@@ -183,6 +206,11 @@ window.addEventListener("unhandledrejection", (e) => {
         <button class="seg-btn on" data-scope="single">当前题材</button>
         <button class="seg-btn" data-scope="all">全部题材</button>
       </div>
+
+      <label class="ths-opt" id="thsDaysRow" title="从当前日期往回取最近 N 个有复盘数据的交易日，同一题材的成员合并成一个板块">
+        合并最近 <input type="number" id="thsDays" min="1" max="5" step="1" value="1"> 个交易日
+        <span class="hint" id="thsRange"></span>
+      </label>
 
       <div class="ths-sec">
         <div class="ths-sec-head">方式 1 · 粘贴 <span class="hint">同花顺一次粘贴有上限，自动分组</span></div>
@@ -269,6 +297,6 @@ window.addEventListener("unhandledrejection", (e) => {
   </div>
 </div>
 
-<script src="/static/app.js?v=39"></script>
+<script src="/static/app.js?v=45"></script>
 </body>
 </html>

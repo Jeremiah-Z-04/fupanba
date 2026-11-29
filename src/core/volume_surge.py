@@ -479,11 +479,13 @@ def _all_codes(db) -> list[str]:
 
 
 def backfill_history(db, cal, cfg, days: int | None = None,
-                     on_progress=None, force: bool = False) -> dict:
+                     on_progress=None, force: bool = False,
+                     codes: list[str] | None = None) -> dict:
     """回补全市场逐日成交量。
 
     一次请求返回该股整段区间，所以 20 天和 6 天成本相同。
     写库在主线程做（worker 只发请求），避免连接竞争。
+    codes 传入时只补这些票（如爆量龙候选的低价回填），默认全市场。
     """
     c = vcfg(cfg)
     days = int(days or c["backfill_days"])
@@ -498,16 +500,17 @@ def backfill_history(db, cal, cfg, days: int | None = None,
     end_ms = fy.sh_date_ms(cal_days[-1].isoformat()) + 86_399_999
 
     repo = VolumeRepo(db)
-    codes = _all_codes(db)
+    universe = sorted({str(x).split(".")[0] for x in codes}) if codes else _all_codes(db)
+    fetch_list = universe
     if not force:
         done = repo.codes_with_window(want, len(want))
-        codes = [x for x in codes if x not in done]
+        fetch_list = [x for x in universe if x not in done]
 
-    stat = {"done": 0, "total": len(codes), "ok": 0, "empty": 0, "fail": 0,
+    stat = {"done": 0, "total": len(fetch_list), "ok": 0, "empty": 0, "fail": 0,
             "rows": 0, "failed": [], "days": want}
     log.info("爆量回补开始: %d 只（跳过已完整 %d 只），窗口 %s ~ %s",
-             len(codes), len(_all_codes(db)) - len(codes), want[0], want[-1])
-    if not codes:
+             len(fetch_list), len(universe) - len(fetch_list), want[0], want[-1])
+    if not fetch_list:
         return stat
 
     limiter = _RateLimiter(c["backfill_qps"])
@@ -522,7 +525,7 @@ def backfill_history(db, cal, cfg, days: int | None = None,
 
     with ThreadPoolExecutor(max_workers=c["backfill_workers"]) as ex:
         futs = [ex.submit(_fetch_one, code, start_ms, end_ms, limiter)
-                for code in codes]
+                for code in fetch_list]
         for fut in as_completed(futs):
             code, bars = fut.result()
             stat["done"] += 1
@@ -538,7 +541,7 @@ def backfill_history(db, cal, cfg, days: int | None = None,
                 for b in bars:
                     if b["date"] in want_set:
                         batch.append((b["date"], code, b["volume"], b["turnover"],
-                                      b["close"], prev))
+                                      b["close"], prev, b.get("low") or 0))
                     prev = b["close"]
                 if len(batch) >= 2000:
                     flush()

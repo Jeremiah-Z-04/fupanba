@@ -151,8 +151,18 @@ def main() -> int:
         p.write_text(text, encoding="utf-8")
         total_bytes += len(text.encode("utf-8"))
 
+    # 日期范围没变就沿用旧时间戳，空跑不产生 git 噪音提交
+    generated_at = datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S")
+    prev = out_dir / "index.json"
+    if prev.exists():
+        try:
+            old = json.loads(prev.read_text(encoding="utf-8"))
+            if old.get("dates") == dates:
+                generated_at = old.get("generated_at", generated_at)
+        except Exception:
+            pass
     index = {
-        "generated_at": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"),
+        "generated_at": generated_at,
         "latest": dates[0],
         "dates": dates,
     }

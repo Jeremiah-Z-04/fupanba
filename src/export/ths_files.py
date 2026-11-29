@@ -135,8 +135,41 @@ def allowed_roots(cfg: Config) -> list[Path]:
     return [export_root(cfg), fallback_root()]
 
 
+_RANGE_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?:_(\d{4}-\d{2}-\d{2}))?$")
+
+
+def range_dir_name(dates: Sequence[str]) -> str:
+    """一组交易日 -> 目录名/文件名里的日期标识。
+
+    单日返回日期本身（与「按天导出」的老路径逐字节一致），
+    多日返回「首_尾」，如 2026-10-30_2026-11-04。
+    """
+    if not dates:
+        return ""
+    return dates[0] if len(dates) == 1 else f"{dates[0]}_{dates[-1]}"
+
+
+def _dir_date(name: str) -> _date | None:
+    """目录名 -> 用于比较超期的日期。
+
+    只认「2026-11-04」和「2026-10-30_2026-11-04」两种形态（区间取首段=更早那天），
+    其它目录（用户手工建的 _tmp、备份）一律返回 None，绝不误删。
+    """
+    m = _RANGE_RE.match(name)
+    if not m:
+        return None
+    try:
+        return _date.fromisoformat(m.group(1))
+    except ValueError:
+        return None
+
+
 def day_dir(cfg: Config, date_iso: str) -> Path:
-    """当天导出目录；主目录不可写（如程序放在 Program Files）时回落到「文档」。"""
+    """当天导出目录；主目录不可写（如程序放在 Program Files）时回落到「文档」。
+
+    date_iso 既可以是单个日期，也可以是 range_dir_name() 给的区间标识——
+    多日合并导出用独立目录，和单日目录互不干扰（delete_stale_txt 只清本目录）。
+    """
     root = export_root(cfg)
     try:
         d = root / date_iso
@@ -179,7 +212,7 @@ def delete_stale_txt(day: Path, keep: set[str]) -> int:
 
 
 def prune_old_dirs(root: Path, keep_days: int = 7) -> int:
-    """按目录名（日期）清理超期导出，非日期目录不动。"""
+    """按目录名（日期或日期区间）清理超期导出，非日期目录不动。"""
     if keep_days <= 0 or not root.is_dir():
         return 0
     cutoff = _date.today() - timedelta(days=keep_days)
@@ -187,9 +220,8 @@ def prune_old_dirs(root: Path, keep_days: int = 7) -> int:
     for p in root.iterdir():
         if not p.is_dir():
             continue
-        try:
-            d = _date.fromisoformat(p.name)
-        except ValueError:
+        d = _dir_date(p.name)
+        if d is None:
             continue
         if d < cutoff:
             shutil.rmtree(p, ignore_errors=True)
@@ -269,6 +301,36 @@ def collect_codes(db, trade_date, theme: str | None = None) -> list[dict]:
         if not _CODE_RE.match(code):
             continue
         out.append({"code": code, "theme": r["theme"]})
+    return out
+
+
+def resolve_dates(db, end_date, days: int) -> list[str]:
+    """从 end_date 往回取**有复盘数据**的最近 days 个交易日，返回升序 ISO 列表。
+
+    没做过复盘的日期直接跳过：那天没有任何成分股，保留它只会产出空文件、
+    让「近 5 日」变成「近 5 个日历日里的 3 个文件夹」这种说不清的东西。
+    """
+    if days <= 0:
+        return []
+    end_iso = end_date.isoformat() if hasattr(end_date, "isoformat") else str(end_date)
+    rows = db.query(
+        "SELECT DISTINCT trade_date FROM leader_result "
+        "WHERE trade_date<=? AND is_removed=0 "
+        "ORDER BY trade_date DESC LIMIT ?", (end_iso, int(days)))
+    return sorted(r["trade_date"] for r in rows)
+
+
+def collect_codes_multi(db, dates: Sequence[str], theme: str | None = None) -> list[dict]:
+    """多日取数：日期从新到旧逐日调 collect_codes，每条多带一个 "date"。
+
+    排序口径直接复用单日版（题材按涨停家数/成员数降序、题材内按龙头排名），
+    所以合并后的「题材内顺序」天然是「最新那天的龙头在前，旧日新增的追加在后」；
+    跨日重复的股票由 group_by_theme 在题材内去重，位置保留它第一次（即最新一天）出现的位置。
+    """
+    out: list[dict] = []
+    for ds in sorted(dates, reverse=True):
+        for r in collect_codes(db, _date.fromisoformat(ds), theme):
+            out.append({**r, "date": ds})
     return out
 
 

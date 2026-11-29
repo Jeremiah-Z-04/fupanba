@@ -20,6 +20,10 @@ import urllib.request
 import urllib.parse
 import urllib.error
 
+from src.log import get_logger
+
+log = get_logger(__name__)
+
 # 项目根目录（src/datasources/fuyao_api.py 上溯两层）
 _DIR = os.path.dirname(os.path.abspath(__file__))
 for _ in range(2):
@@ -242,26 +246,42 @@ def resolve_date_ms(date_str=None, force=False):
 # ---------------------------------------------------------------- 涨跌停池
 
 def _fetch_pool(path, date_ms=None, sort_field=None, sort_dir="desc",
-                max_pages=3, force=False):
+                max_pages=10, force=False):
+    """分页拉池子。max_pages 默认 10（2000 只容量）——2026-11-27 涨停 423 只，
+    旧上限 3 页本该够，但第 3 页请求失败时静默返回前 400 条，复盘看着像只有 400 只涨停；
+    现在单页失败重试一次，仍失败就 log.error 把「数据不完整」喊出来，不再吞掉。"""
     if date_ms is None:
         date_ms = sh_date_ms()
     items = []
     page = 1
+    total_pages = 1
     while page <= max_pages:
         params = {"date_ms": date_ms, "page": page, "size": 200}
         if sort_field:
             params["sort_field"] = sort_field
             params["sort_dir"] = sort_dir
-        data = _request(path, params, timeout=10, ttl_group="pool", force=force)
+        data = None
+        for _attempt in (1, 2):
+            data = _request(path, params, timeout=10, ttl_group="pool", force=force)
+            if data:
+                break
         if not data:
-            return None if page == 1 else items
+            if page == 1:
+                return None
+            log.error("[pool] %s 第 %d/%s 页拉取失败（已重试），只拿到 %d 条 —— "
+                      "当日数据不完整，请重新采集", path, page, total_pages, len(items))
+            break
         batch = data.get("item") or []
         items.extend(batch)
         pagination = data.get("pagination") or {}
-        total_pages = pagination.get("pages") or 1
+        total_pages = int(pagination.get("pages") or 1)
         if page >= total_pages or not batch:
             break
         page += 1
+    else:
+        if page > max_pages and max_pages < total_pages:
+            log.error("[pool] %s 达到最大页数 %d（接口共 %s 页），只拿到 %d 条 —— 数据被截断",
+                      path, max_pages, total_pages, len(items))
     return items
 
 

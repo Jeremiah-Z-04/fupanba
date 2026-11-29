@@ -313,6 +313,7 @@ class Pipeline:
                         float(it.get("turnover") or 0),
                         float(it.get("last_price") or 0),
                         float(it.get("prev_price") or 0),
+                        float(it.get("low_price") or 0),
                     ))
                 except (TypeError, ValueError):
                     continue
@@ -426,10 +427,13 @@ class Pipeline:
                 "failed": failed, "total": len(targets)}
 
     # ------------------------------------------------ 步骤 3：复盘计算
-    def run(self, trade_date: date, to_clipboard: bool = True) -> dict:
+    def run(self, trade_date: date, to_clipboard: bool = True,
+            force: bool = False) -> dict:
         """盘后复盘主流程：采集（如缺）→ 聚类 → 龙头排序 → 落库 → 导出
 
         休市日自动使用上一交易日的数据（请求日与数据日在返回值里分开给出）。
+        该日已有生效人工修正时跳过重算（与网页端一致，避免冲掉 is_override），
+        确需覆盖加 force=True（CLI --force）。
         """
         day = self._resolve_day(trade_date)
         trade_date = day["trade_date"]
@@ -445,7 +449,21 @@ class Pipeline:
             status = market_status(trade_date)
         if status == "intraday":
             log.warning("[%s] 当前盘中，结果基于盘中快照，收盘后请重新复盘", trade_date)
-        result = self._analyze(trade_date, to_clipboard)
+        if not force:
+            n = self.db.query(
+                "SELECT COUNT(*) AS c FROM leader_result "
+                "WHERE trade_date=? AND is_override=1",
+                (trade_date.isoformat(),))[0]["c"]
+            if n:
+                log.info("[%s] 有 %d 条人工修正，跳过重算（如需覆盖加 --force）",
+                         trade_date, n)
+                result = {"themes": {}, "themes_count": 0, "leaders": [],
+                          "exported": 0, "csv": "", "codes": "",
+                          "clipboard": False, "skipped_override": True}
+            else:
+                result = self._analyze(trade_date, to_clipboard)
+        else:
+            result = self._analyze(trade_date, to_clipboard)
         result["is_intraday"] = status == "intraday"
         result.update({
             "requested_date": day["requested"].isoformat(),

@@ -18,26 +18,29 @@ class VolumeRepo:
     # ------------------------------------------------------------ 逐日成交量
     def save_day(self, trade_date: str, rows, is_snapshot: int = 0,
                  source: str = "snapshot") -> int:
-        """rows: [(code, volume, amount, close, prev_close)]，整日覆盖写。"""
+        """rows: [(code, volume, amount, close, prev_close, low)]，整日覆盖写。"""
         data = [(trade_date, str(c), float(v or 0), float(a or 0),
-                 float(cl or 0), float(pc or 0), int(is_snapshot), source)
-                for c, v, a, cl, pc in rows]
+                 float(cl or 0), float(pc or 0), float(lo or 0),
+                 int(is_snapshot), source)
+                for c, v, a, cl, pc, lo in rows]
         if not data:
             return 0
         self.db.executemany(
             "INSERT OR REPLACE INTO daily_volume "
-            "(trade_date, code, volume, amount, close, prev_close, is_snapshot, source) "
-            "VALUES (?,?,?,?,?,?,?,?)", data)
+            "(trade_date, code, volume, amount, close, prev_close, low,"
+            " is_snapshot, source) "
+            "VALUES (?,?,?,?,?,?,?,?,?)", data)
         return len(data)
 
     def save_day_batch(self, rows) -> int:
-        """跨日批量写（回补用）。rows: [(trade_date, code, volume, amount, close, prev_close)]"""
+        """跨日批量写（回补用）。rows: [(trade_date, code, volume, amount, close, prev_close, low)]"""
         if not rows:
             return 0
         self.db.executemany(
             "INSERT OR REPLACE INTO daily_volume "
-            "(trade_date, code, volume, amount, close, prev_close, is_snapshot, source) "
-            "VALUES (?,?,?,?,?,?,0,'kline')", rows)
+            "(trade_date, code, volume, amount, close, prev_close, low,"
+            " is_snapshot, source) "
+            "VALUES (?,?,?,?,?,?,?,0,'kline')", rows)
         return len(rows)
 
     def coverage(self, dates) -> dict[str, int]:

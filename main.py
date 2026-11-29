@@ -41,6 +41,8 @@ def main() -> int:
     p_run = sub.add_parser("run", help="盘后复盘全流程")
     p_run.add_argument("--date", default=None)
     p_run.add_argument("--no-clip", action="store_true", help="不写剪贴板")
+    p_run.add_argument("--force", action="store_true",
+                       help="该日有人工修正时也强制重算（会冲掉修正）")
 
     p_report = sub.add_parser("report", help="查看结果")
     p_report.add_argument("--date", default=None)
@@ -103,7 +105,11 @@ def main() -> int:
 
     elif args.cmd == "run":
         d = parse_date(args.date)
-        result = pipe.run(d, to_clipboard=not args.no_clip)
+        result = pipe.run(d, to_clipboard=not args.no_clip, force=args.force)
+        if result.get("skipped_override"):
+            print(f"{result['trade_date']} 有生效人工修正，跳过重算"
+                  f"（加 --force 可覆盖）。现有结果保留。")
+            return 0
         print(f"\n===== {d} 复盘结果 =====")
         for theme, stat in result.get("themes", {}).items():
             extra = f"（另创/科异动 {stat['strong_count']} 只）" if stat.get("strong_count") else ""

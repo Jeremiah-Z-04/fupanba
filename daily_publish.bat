@@ -1,45 +1,45 @@
 @echo off
-chcp 65001 >nul
 cd /d "%~dp0"
 
-rem æ¯æ—¥ä¸€é”®ï¼šè·‘å¤ç›˜ -> æ¨æ¡†æ¶ï¼ˆå˜äº†æ‰æ¨ï¼‰-> å¯¼å‡ºé™æ€æ•°æ® -> æ¨é€åˆ° GitHub Pages
-rem åŒå‡»å³å¯ã€‚éäº¤æ˜“æ—¥è·‘ä¹Ÿæ²¡å…³ç³»ï¼Œæ²¡å˜åŒ–å°±ä¸ä¼šäº§ç”Ÿæäº¤ã€‚
+rem Ã¿ÈÕÒ»¼ü£ºÅÜ¸´ÅÌ -> ÍÆ¿ò¼Ü£¨±äÁË²ÅÍÆ£©-> µ¼³ö¾²Ì¬Êı¾İ -> ÍÆËÍµ½ GitHub Pages
+rem Ë«»÷¼´¿É¡£·Ç½»Ò×ÈÕÅÜÒ²Ã»¹ØÏµ£¬Ã»±ä»¯¾Í²»»á²úÉúÌá½»¡£
+rem ´æÔÚÈË¹¤ĞŞÕıµÄ½»Ò×ÈÕ»áÌø¹ıÖØËã£¬±ÜÃâ³åµôµ÷Õû£¨Òª¸²¸ÇÓÃ main.py run --force£©¡£
 
 set "PY="
 if exist "C:\Users\13044\.workbuddy\binaries\python\envs\default\Scripts\python.exe" set "PY=C:\Users\13044\.workbuddy\binaries\python\envs\default\Scripts\python.exe"
 if not defined PY if exist "C:\Program Files\Python311\python.exe" set "PY=C:\Program Files\Python311\python.exe"
 if not defined PY set "PY=python"
 
-echo [1/4] é‡‡é›† + å¤ç›˜...
+echo [1/4] ²É¼¯ + ¸´ÅÌ...
 "%PY%" main.py run --no-clip
 if errorlevel 1 (
-  echo å¤ç›˜å¤±è´¥ï¼Œå·²ä¸­æ­¢ã€‚å†å²æ•°æ®ä¸ä¼šè¢«æ”¹åŠ¨ã€‚
+  echo ¸´ÅÌÊ§°Ü£¬ÒÑÖĞÖ¹¡£ÀúÊ·Êı¾İ²»»á±»¸Ä¶¯¡£
   pause
   exit /b 1
 )
 
 echo.
-echo [2/4] å‘å¸ƒé¢˜ææ¡†æ¶ï¼ˆå†…å®¹æ²¡å˜ä¼šè‡ªåŠ¨è·³è¿‡ï¼‰...
+echo [2/4] ·¢²¼Ìâ²Ä¿ò¼Ü£¨ÄÚÈİÃ»±ä»á×Ô¶¯Ìø¹ı£©...
 "%PY%" deploy\publish_framework.py
 
 echo.
-echo [3/4] å¯¼å‡ºé™æ€æ•°æ®...
+echo [3/4] µ¼³ö¾²Ì¬Êı¾İ...
 "%PY%" deploy\export_static.py
 if errorlevel 1 (
-  echo å¯¼å‡ºå¤±è´¥ï¼Œçœ‹ä¸Šé¢çš„æç¤ºã€‚
+  echo µ¼³öÊ§°Ü£¬¿´ÉÏÃæµÄÌáÊ¾¡£
   pause
   exit /b 1
 )
 
 echo.
-echo [4/4] æ¨é€åˆ° GitHub Pages...
+echo [4/4] ÍÆËÍµ½ GitHub Pages...
 "%PY%" deploy\publish_static.py
 if errorlevel 1 (
-  echo å‘å¸ƒå¤±è´¥ï¼Œçœ‹ä¸Šé¢çš„æç¤ºã€‚
+  echo ·¢²¼Ê§°Ü£¬¿´ÉÏÃæµÄÌáÊ¾¡£
   pause
   exit /b 1
 )
 
 echo.
-echo å®Œæˆã€‚æ‰‹æœºæ‰“å¼€ GitHub Pages åœ°å€å³å¯ï¼ˆCDN å¯èƒ½è¦ç­‰ 1 åˆ†é’Ÿï¼‰ã€‚
+echo Íê³É¡£ÊÖ»ú´ò¿ª GitHub Pages µØÖ·¼´¿É£¨CDN ¿ÉÄÜÒªµÈ 1 ·ÖÖÓ£©¡£
 pause

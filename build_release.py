@@ -48,6 +48,26 @@ def build_exe(name: str) -> None:
     )
 
 
+def _trim_volume(con: sqlite3.Connection, days: int = 60) -> None:
+    """裁掉老的量能数据，只留最近 N 个交易日。
+
+    daily_volume 每天全市场几千只，攒 7 个月能到 80 万行、近 200MB，
+    朋友那边不需要这么久的历史。涨停池/题材结果不动。
+    """
+    try:
+        rows = con.execute(
+            "SELECT DISTINCT trade_date FROM daily_volume "
+            "ORDER BY trade_date DESC LIMIT ?", (days,)).fetchall()
+        if len(rows) < days:
+            return                      # 本来就不到 N 天，不用裁
+        cutoff = rows[-1][0]
+        for t in ("daily_volume", "volume_surge", "volume_surge_theme"):
+            con.execute(f"DELETE FROM {t} WHERE trade_date < ?", (cutoff,))
+        con.commit()
+    except sqlite3.Error:
+        pass                            # 老库没这几张表也照常打包
+
+
 def latest_data_date() -> str:
     try:
         con = sqlite3.connect(ROOT / "data" / "themehunter.db")
@@ -89,8 +109,13 @@ def assemble(name: str, keep_version: bool = False) -> Path:
     src = sqlite3.connect(str(ROOT / "data" / "themehunter.db"))
     dst = sqlite3.connect(str(db_dst))
     src.backup(dst)
-    dst.close()
     src.close()
+
+    # 量能/爆量三张表每天全市场几千只，7 个月能涨到近 200MB。
+    # 给朋友只带最近 60 个交易日；历史涨停池/题材结果全保留（复盘回顾要用）。
+    _trim_volume(dst, days=60)
+    dst.execute("VACUUM")
+    dst.close()
 
     cal = ROOT / "data" / "trading_days.json"
     if cal.exists():

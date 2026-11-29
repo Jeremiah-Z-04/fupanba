@@ -320,8 +320,10 @@ input[type="date"], input[type="text"], select {
   padding: 11px 14px; margin-bottom: 8px;
   border: 1px solid var(--glass-border);
   border-radius: var(--r-md);
+  cursor: pointer;
   transition: background 0.2s var(--ease-expo), border-color 0.2s;
 }
+.clip-group:hover { background: var(--fill-1); }
 .clip-group .clip-no { font-weight: 600; }
 .clip-group .clip-size { color: var(--text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
 .clip-group .clip-status { margin-left: auto; font-size: 13px; font-weight: 600; }
@@ -366,6 +368,15 @@ input[type="date"], input[type="text"], select {
 }
 .ths-opt[hidden] { display: none; }
 .ths-opt input { width: 15px; height: 15px; accent-color: var(--up); cursor: pointer; }
+
+/* 「合并最近 N 个交易日」的数字框：上面那条 15×15 是给 checkbox 的，这里要覆盖回来 */
+#thsDays {
+  width: 54px; height: 26px; padding: 0 6px; text-align: center;
+  border: 1px solid var(--glass-border-strong); border-radius: 6px;
+  background: var(--fill-3); color: var(--text); font-size: 13px;
+}
+#thsRange { font-size: 12px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+#thsRange:empty { display: none; }
 
 .ths-actions { display: flex; gap: var(--s2); flex-wrap: wrap; margin: var(--s3) 0; }
 
@@ -675,6 +686,15 @@ h2 .hint, h2 span { color: var(--text-tertiary); font-size: 12px; font-weight: 4
   color: var(--text-tertiary); font-size: 12px; font-weight: 500;
   border-bottom: 1px solid var(--glass-border);
 }
+/* 排序表头：可点击、有 hover、激活态高亮 + 方向箭头 */
+#leaderTable th[data-sort] { cursor: pointer; user-select: none; transition: color 0.15s var(--ease-expo); }
+#leaderTable th[data-sort]:hover { color: var(--text); }
+#leaderTable th.sorted { color: var(--blue); font-weight: 600; }
+#leaderTable th.sorted::after { content: " ▾"; font-size: 10px; opacity: 0.7; }
+#leaderTable th.sorted[data-dir="asc"]::after { content: " ▴"; }
+
+/* 移动端排序条（窄屏替代被隐藏的表头） */
+.leader-sort-bar { display: none; }
 #leaderTable td {
   padding: 11px 8px; white-space: nowrap;
   font-size: 13.5px;
@@ -727,6 +747,50 @@ body.burst #isolatedBox { display: none !important; }
   color: var(--text-tertiary);
 }
 
+/* ---------- 爆量龙（近30个交易日：涨停日量 >= 前5日最高量 × 2） ---------- */
+/* 表格外观与爆量明细一致，多一列「符合条件日期」chip */
+#dragonTable { width: 100%; border-collapse: separate; border-spacing: 0; }
+#dragonTable th {
+  text-align: left; padding: 10px 8px; white-space: nowrap;
+  color: var(--text-tertiary); font-size: 12px; font-weight: 500;
+  border-bottom: 1px solid var(--glass-border);
+}
+#dragonTable td {
+  padding: 11px 8px; white-space: nowrap;
+  font-size: 13.5px;
+  border-bottom: 1px solid var(--fill-line);
+}
+#dragonTable tbody tr { transition: background 0.15s var(--ease-expo); }
+#dragonTable tbody tr:hover { background: var(--fill-line); }
+#dragonTable tbody tr:last-child td { border-bottom: none; }
+
+/* 符合条件日期：chip 排布可换行，当前筛选的那天高亮 */
+.dragon-dates { white-space: normal !important; min-width: 132px; }
+.dragon-date {
+  display: inline-block; margin: 1px 4px 1px 0; padding: 1px 7px;
+  border-radius: var(--r-pill); background: var(--fill-2);
+  color: var(--text-secondary); font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.dragon-date.on {
+  background: var(--gold-dim); color: var(--gold); font-weight: 700;
+}
+.dragon-tag {
+  margin-left: 5px; font-size: 10px; padding: 1px 6px;
+  border-radius: var(--r-pill); background: var(--fill-2);
+  color: var(--text-tertiary);
+}
+.dragon-reason {
+  max-width: 280px; overflow: hidden; text-overflow: ellipsis;
+  color: var(--text-secondary); font-size: 12px;
+}
+.dragon-low {
+  color: var(--text-secondary); font-variant-numeric: tabular-nums;
+}
+.dragon-mv {
+  color: var(--text-secondary); font-variant-numeric: tabular-nums;
+}
+
 /* ---------- 复盘笔记（日 / 题材 / 个股三级） ---------- */
 .note-bar {
   margin-bottom: var(--s3);
@@ -737,7 +801,15 @@ body.burst #isolatedBox { display: none !important; }
 }
 .note-head { display: flex; align-items: center; gap: var(--s2); }
 .note-seg { margin-bottom: 0; padding: 2px; }
-.note-seg .seg-btn { padding: 4px 11px; font-size: 12px; }
+.note-seg .seg-btn { padding: 4px 11px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; }
+/* 笔记条数角标：0 条隐藏，有内容显示小圆点数字 */
+.tab-badge {
+  display: none; min-width: 15px; height: 15px; line-height: 15px;
+  padding: 0 4px; border-radius: 8px; text-align: center;
+  background: var(--blue); color: #fff;
+  font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.tab-badge.show { display: inline-block; }
 .note-meta {
   flex: 1; font-size: 11px; color: var(--text-tertiary);
   text-align: right; font-variant-numeric: tabular-nums;
@@ -1099,6 +1171,25 @@ td .sub-rank { color: var(--gold); font-size: 11px; margin-left: 4px; }
   .right-tools button { padding: 7px 11px; font-size: 12px; }
 
   /* 龙头梯队：表格 → 两行卡片 */
+  /* 窄屏表头隐藏，用排序条代替点击排序 */
+  .leader-sort-bar {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    margin: 0 0 4px; padding: 0;
+  }
+  .leader-sort-bar .lsb-label {
+    font-size: 11px; color: var(--text-tertiary); margin-right: 2px;
+  }
+  .leader-sort-bar .lsb-btn {
+    border: 1px solid var(--glass-border); background: transparent;
+    color: var(--text-secondary); font-size: 11.5px; line-height: 1;
+    padding: 5px 10px; border-radius: 999px; cursor: pointer;
+    transition: all 0.15s var(--ease-expo);
+  }
+  .leader-sort-bar .lsb-btn.sorted {
+    color: var(--blue); border-color: var(--blue);
+    background: color-mix(in srgb, var(--blue) 12%, transparent);
+    font-weight: 600;
+  }
   #leaderTable { display: block; }
   #leaderTable thead { display: none; }
   #leaderTable tbody { display: block; }
@@ -1129,6 +1220,44 @@ td .sub-rank { color: var(--gold); font-size: 11px; margin-left: 4px; }
   .stock-code { font-size: 11.5px; margin-right: 0; }
   .stock-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   td .sub-rank { font-size: 10px; }
+
+  /* 爆量龙表：卡片分行（股票+倍数 / 日期 / 市值+低点 / 板+时间 / 原因） */
+  #dragonTable { display: block; }
+  #dragonTable thead { display: none; }
+  #dragonTable tbody { display: block; }
+  #dragonTable tr {
+    display: grid; grid-template-columns: 1fr auto;
+    gap: 3px 8px; padding: 10px 4px;
+    border-bottom: 1px solid var(--fill-line);
+  }
+  #dragonTable td { display: block; border: none; padding: 0; white-space: normal; }
+  #dragonTable td:nth-child(1) {
+    grid-column: 1; grid-row: 1;
+    display: flex; align-items: baseline; gap: 4px; overflow: hidden;
+  }
+  #dragonTable td:nth-child(3) { grid-column: 2; grid-row: 1; text-align: right; }
+  #dragonTable td:nth-child(2) { grid-column: 1 / span 2; grid-row: 2; min-width: 0; }
+  #dragonTable td:nth-child(4) {
+    grid-column: 1; grid-row: 3;
+    font-size: 11px; color: var(--text-tertiary);
+  }
+  #dragonTable td:nth-child(5) {
+    grid-column: 2; grid-row: 3; text-align: right;
+    font-size: 11px; color: var(--text-tertiary);
+  }
+  #dragonTable td:nth-child(6) {
+    grid-column: 1; grid-row: 4;
+    font-size: 11px; color: var(--text-tertiary);
+  }
+  #dragonTable td:nth-child(7) {
+    grid-column: 2; grid-row: 4; text-align: right;
+    font-size: 11px; color: var(--text-tertiary);
+  }
+  #dragonTable td:nth-child(8) {
+    grid-column: 1 / span 2; grid-row: 5; max-width: 100%;
+    font-size: 11px; color: var(--text-tertiary);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
 
   /* 弹窗：底部抽屉式，接近原生 App */
   .modal { padding: 0; align-items: flex-end; }

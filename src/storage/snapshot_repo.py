@@ -109,10 +109,14 @@ class SnapshotRepo:
 
         同花顺的涨停原因常常盘中还没写出来，但股票已经连板了（青岛食品、
         地素时尚都出现过）。用上次的原因归类比瞎猜概念可靠得多。
+
+        「其它」要跳过：同花顺盘中给还没写原因的新股打的就是这个占位词，
+        拿它当上次原因等于什么都没沿用（闽发铝业 11-05 就因此丢了光伏）。
         """
         rows = self.db.query(
             "SELECT trade_date, reason FROM daily_zt_pool "
             "WHERE code=? AND reason IS NOT NULL AND TRIM(reason)<>'' "
+            "  AND TRIM(reason) NOT IN ('其它','其他','无','未知','暂无','待定') "
             "ORDER BY trade_date DESC LIMIT 1", (code,))
         return dict(rows[0]) if rows else None
 

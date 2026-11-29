@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS daily_volume (
     amount      REAL DEFAULT 0,             -- 成交额（元），仅用于交叉校验口径
     close       REAL DEFAULT 0,
     prev_close  REAL DEFAULT 0,
+    low         REAL DEFAULT 0,             -- 日内最低价（爆量龙「破位剔除」用，0=未知）
     is_snapshot INTEGER DEFAULT 0,          -- 1=盘中快照（当日量不全）
     source      TEXT DEFAULT '',            -- snapshot / kline
     fetched_at  TEXT DEFAULT (datetime('now','localtime')),
@@ -231,6 +232,7 @@ class DB:
             self._ensure_column("daily_zt_pool", "lianban_height", "INTEGER DEFAULT 0")
             self._ensure_column("daily_zt_pool", "anomaly_tag", "TEXT DEFAULT ''")
             self._ensure_column("daily_zt_pool", "anomaly_content", "TEXT DEFAULT ''")
+            self._ensure_column("daily_volume", "low", "REAL DEFAULT 0")
             self._ensure_column("leader_result", "is_removed", "INTEGER DEFAULT 0")
             self._ensure_column("leader_result", "leader_label", "TEXT DEFAULT ''")
             self._ensure_column("leader_result", "fengdan_amt", "REAL DEFAULT 0")

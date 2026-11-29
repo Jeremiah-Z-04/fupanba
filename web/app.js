@@ -8,10 +8,12 @@ const state = {
   leaders: [],
   activeTheme: null,
   iso: null,           // 独立个股题材数据，视图来回切换时要重渲染
-  view: "zt",          // zt=涨停题材 / burst=爆量题材
+  view: "zt",          // zt=涨停题材 / burst=爆量题材 / dragon=爆量龙
   burstMult: 2,        // 爆量档位：2 或 3（纯前端切换，不发请求）
   burst: null,         // /api/volume/surge 原始 payload
   burstTheme: null,
+  dragons: null,       // /api/volume/dragons 原始 payload
+  dragonDate: null,    // 左栏选中的命中日期（null=全部）
   notes: null,         // {date, day, themes:{}, stocks:{}, count}
   noteScope: "day",    // day | theme | stock
   noteKey: "",         // 当前 scope 对应的题材名 / 股票代码
@@ -19,6 +21,8 @@ const state = {
   noteTimer: null,
   noteOpen: false,     // 笔记区是否展开（记 localStorage）
   noteAutoOpened: false,  // 只在首次渲染时按「有没有笔记」自动展开一次
+  leaderSort: "zt_time",  // 龙头梯队默认按涨停时间（早的在前）；null=龙序(final_rank+分组)
+  leaderSortDir: 1,    // 自定义排序方向：1 升序 / -1 降序
 };
 
 const HOLIDAY_KIND = { weekend: "周末", holiday: "节假日" };
@@ -185,6 +189,10 @@ async function loadResults() {
     await loadBurst(d);
     return;
   }
+  if (state.view === "dragon") {      // 爆量龙同理：一个接口直接出股票池
+    await loadDragons(d);
+    return;
+  }
   renderThemes();
   renderIsolated(iso);
   loadUnassigned(d);
@@ -259,6 +267,7 @@ async function loadUnassigned(d) {
 function renderUnassigned(r) {
   $("unassignedCount").textContent = r.count;
   const box = $("unassignedList");
+  box.innerHTML = "";                       // 先清空，否则重复渲染会把股票累加成两份
   if (!r.count) {
     box.innerHTML = `<div class="unassigned-empty">今日涨停股均已归纳到题材</div>`;
     return;
@@ -465,6 +474,62 @@ function selectTheme(theme) {
   if (state.noteScope === "theme") syncNoteInput();   // 题材页签跟着板块走
 }
 
+/* 龙头梯队排序：点表头切换。null=龙序(final_rank + 二级细分分组)；
+   其余=自定义排序，平铺展示不再分组。默认方向：连板/涨幅/封单降序，上板时间升序。 */
+const LEADER_SORT_DIR = { lianban: -1, high_pct: -1, fd_ratio: -1, zt_time: 1 };
+
+function leaderSortValue(l, key) {
+  if (key === "lianban")  return Number(l.lianban_height) || 0;
+  if (key === "high_pct") return Number(l.high_pct) || 0;
+  if (key === "fd_ratio") return l.float_mv > 0 ? (Number(l.fengdan_amt) || 0) / l.float_mv : -1;
+  if (key === "zt_time")  return l.zt_time || "99:99";   // 没上板时间的排最后
+  return Number(l.final_rank) || 0;
+}
+
+function setLeaderSort(key) {
+  if (key === "rank") {                       // 点「排序」列 → 恢复龙序
+    state.leaderSort = null;
+    state.leaderSortDir = 1;
+  } else if (LEADER_SORT_DIR[key] !== undefined) {
+    if (state.leaderSort === key) state.leaderSortDir = -state.leaderSortDir;  // 同列再点：反向
+    else { state.leaderSort = key; state.leaderSortDir = LEADER_SORT_DIR[key]; }
+  } else return;
+  syncSortHead();
+  if (state.activeTheme) renderLeaders(state.activeTheme);
+}
+
+function syncSortHead() {
+  const active = state.leaderSort || "rank";
+  document.querySelectorAll("#leaderTable th[data-sort], #leaderSortBar [data-sort]").forEach((el) => {
+    const on = el.dataset.sort === active;
+    el.classList.toggle("sorted", on);
+    if (on && state.leaderSort) el.dataset.dir = state.leaderSortDir > 0 ? "asc" : "desc";
+    else el.removeAttribute("data-dir");
+  });
+}
+
+/* 一行梯队（龙序与自定义排序共用） */
+function makeLeaderRow(l) {
+  const tr = document.createElement("tr");
+  const isLeader = !!l.leader_label;
+  const badgeCls = "rank-badge" + (isLeader ? "" : " dim") + (l.is_override ? " overridden" : "");
+  const label = isLeader ? l.leader_label : "#" + l.final_rank;
+  const fd = l.float_mv > 0 ? (l.fengdan_amt / l.float_mv * 100).toFixed(2) + "%" : "-";
+  const pct = Number(l.high_pct) || 0;
+  const extra = (l._extras || []).slice(0, 3)
+    .map((s) => `<span class="sub-extra">${esc(s)}</span>`).join("");
+  tr.innerHTML = `
+    <td><span class="${badgeCls}">${label}</span>
+        ${l.is_override ? `<span class="sub-rank">原#${l.algo_rank}</span>` : ""}</td>
+    <td><span class="stock-code">${l.code}</span><span class="stock-name">${l.name}</span>${extra}</td>
+    <td>${l.lianban_height ? l.lianban_height + "板" : "-"}</td>
+    <td class="pct">${pct ? pct.toFixed(2) + "%" : "-"}</td>
+    <td>${fd}</td><td>${l.zt_time || "-"}</td>`;
+  bindRowCard(tr, l.code);
+  tr.addEventListener("click", () => selectStockForNote(l.code, l.name));
+  return tr;
+}
+
 function renderLeaders(theme) {
   hideCard();
   const themeInfo = state.themes.find((t) => t.theme_name === theme);
@@ -475,54 +540,56 @@ function renderLeaders(theme) {
   $("leaderTitle").innerHTML = `龙头梯队 · ${theme} <span class="hint">${countHint}可调序/移出</span>`;
   const tbody = $("leaderTable").querySelector("tbody");
   tbody.innerHTML = "";
-  const rows = state.leaders
-    .filter((l) => l.theme_name === theme)
-    .sort((a, b) => a.final_rank - b.final_rank);
-  // 按二级细分分组（sub_tags 第一个为主细分），组顺序按组内最高龙序；
-  // 没有细分的（纯一级归属）归到最后一组，不显示标题
-  const groups = new Map();
+  const rows = state.leaders.filter((l) => l.theme_name === theme);
+  // 预计算细分标签。支持三层「饮料酒水/矿泉水」→ 分组「饮料酒水」，名后显示「矿泉水」；
+  // 两层（「CRO」）行为不变：第一个作分组，其余作标签。
   rows.forEach((l) => {
     const tags = String(l.sub_tags || "").split(",").filter(Boolean);
-    l._subs = tags;
-    const key = tags[0] || "";
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(l);
+    const first = tags[0] || "";
+    const slash = first.indexOf("/");
+    l._group = slash > 0 ? first.slice(0, slash) : first;
+    const extras = [];
+    if (slash > 0 && first.slice(slash + 1)) extras.push(first.slice(slash + 1));
+    tags.slice(1).forEach((s) => extras.push(s));
+    l._extras = extras;
   });
-  const ordered = [...groups.entries()].sort((a, b) => {
-    if (!a[0]) return 1;          // 无细分永远排最后
-    if (!b[0]) return -1;
-    return a[1][0].final_rank - b[1][0].final_rank;
-  });
-  const multi = ordered.filter(([k]) => k).length > 1;
-  ordered.forEach(([tag, list]) => {
-    if (tag && multi) {
-      const head = document.createElement("tr");
-      head.className = "sub-head";
-      head.innerHTML = `<td colspan="6"><span class="sub-title">${esc(tag)}</span>` +
-        `<span class="sub-count">${list.length}</span></td>`;
-      tbody.appendChild(head);
-    }
-    list.forEach((l) => {
-      const tr = document.createElement("tr");
-      const isLeader = !!l.leader_label;
-      const badgeCls = "rank-badge" + (isLeader ? "" : " dim") + (l.is_override ? " overridden" : "");
-      const label = isLeader ? l.leader_label : "#" + l.final_rank;
-      const fd = l.float_mv > 0 ? (l.fengdan_amt / l.float_mv * 100).toFixed(2) + "%" : "-";
-      const pct = Number(l.high_pct) || 0;
-      const extra = (l._subs || []).slice(1, 3)
-        .map((s) => `<span class="sub-extra">${esc(s)}</span>`).join("");
-      tr.innerHTML = `
-        <td><span class="${badgeCls}">${label}</span>
-            ${l.is_override ? `<span class="sub-rank">原#${l.algo_rank}</span>` : ""}</td>
-        <td><span class="stock-code">${l.code}</span><span class="stock-name">${l.name}</span>${extra}</td>
-        <td>${l.lianban_height ? l.lianban_height + "板" : "-"}</td>
-        <td class="pct">${pct ? pct.toFixed(2) + "%" : "-"}</td>
-        <td>${fd}</td><td>${l.zt_time || "-"}</td>`;
-      tbody.appendChild(tr);
-      bindRowCard(tr, l.code);
-      tr.addEventListener("click", () => selectStockForNote(l.code, l.name));
+  const sortKey = state.leaderSort;
+
+  if (!sortKey) {
+    // 龙序：final_rank 升序，按二级细分分组
+    rows.sort((a, b) => a.final_rank - b.final_rank);
+    const groups = new Map();
+    rows.forEach((l) => {
+      if (!groups.has(l._group)) groups.set(l._group, []);
+      groups.get(l._group).push(l);
     });
-  });
+    const ordered = [...groups.entries()].sort((a, b) => {
+      if (!a[0]) return 1;          // 无细分永远排最后
+      if (!b[0]) return -1;
+      return a[1][0].final_rank - b[1][0].final_rank;
+    });
+    const multi = ordered.filter(([k]) => k).length > 1;
+    ordered.forEach(([tag, list]) => {
+      if (tag && multi) {
+        const head = document.createElement("tr");
+        head.className = "sub-head";
+        head.innerHTML = `<td colspan="6"><span class="sub-title">${esc(tag)}</span>` +
+          `<span class="sub-count">${list.length}</span></td>`;
+        tbody.appendChild(head);
+      }
+      list.forEach((l) => tbody.appendChild(makeLeaderRow(l)));
+    });
+  } else {
+    // 自定义排序：平铺，不显示二级细分分组
+    const dir = state.leaderSortDir;
+    rows.sort((a, b) => {
+      const av = leaderSortValue(a, sortKey), bv = leaderSortValue(b, sortKey);
+      const c = sortKey === "zt_time" ? String(av).localeCompare(String(bv)) : av - bv;
+      return c * dir;
+    });
+    rows.forEach((l) => tbody.appendChild(makeLeaderRow(l)));
+  }
+  syncSortHead();
   A.stagger(tbody.querySelectorAll("tr"));
 }
 
@@ -646,6 +713,12 @@ function fmtVol(v) {
   return String(Math.round(n));
 }
 
+/* 流通市值（元）格式化：亿 */
+function fmtMv(v) {
+  const n = Number(v) || 0;
+  return n > 0 ? (n / 1e8).toFixed(1) + "亿" : "-";
+}
+
 function burstTip(s) {
   const src = s.src === "reason"
     ? `涨停原因（${s.reason_date}）：${s.reason}`
@@ -726,22 +799,154 @@ function clearBurstTable() {
   $("leaderTitle").innerHTML = `爆量明细 <span class="hint">← 点击左侧板块查看</span>`;
 }
 
+/* ---------- 爆量龙（近30个交易日：涨停日量 >= 前5日最高量 × 2） ---------- */
+async function loadDragons(d) {
+  const hint = $("dragonHint");
+  if (hint) { hint.hidden = false; hint.textContent = "加载爆量龙…"; }
+  // 先清空：否则加载期间上一个视图的列表会挂在「爆量龙」标题下
+  $("themeList").innerHTML = `<div class="unassigned-empty">加载中…</div>`;
+  $("themeCount").textContent = "";
+  let r;
+  try {
+    r = await api(`/api/volume/dragons?date=${d}`);
+  } catch (e) {
+    if (hint) hint.textContent = "爆量龙加载失败: " + e.message;
+    return;
+  }
+  state.dragons = r;
+  state.dragonDate = null;
+  if (!r.ready) {
+    $("themeList").innerHTML =
+      `<div class="unassigned-empty">${esc(r.hint || "暂无数据")}</div>`;
+    clearDragonTable();
+    if (hint) { hint.hidden = false; hint.textContent = r.hint || ""; }
+    return;
+  }
+  if (hint) {
+    const f = r.filtered || {};
+    hint.textContent = (r.desc || "") +
+      (r.window && r.window.length
+        ? `（${r.window[0].slice(5)} ~ ${r.window[r.window.length - 1].slice(5)}）` : "") +
+      ((f.lianban || f.break_low)
+        ? ` · 剔除 连板兑现 ${f.lianban || 0} / 破信号低点 ${f.break_low || 0}` : "") +
+      (r.hint ? " · " + r.hint : "");
+    hint.classList.toggle("warn", !!(r.lack && r.lack.length));
+  }
+  renderDragonList();
+  renderDragonTable();
+}
+
+/* 左栏：全部 + 按「符合条件日期」分组（点击过滤右表），最新日期在最上 */
+function dragonDateCounts() {
+  const map = new Map();
+  (state.dragons.stocks || []).forEach((s) => (s.hits || []).forEach((h) => {
+    map.set(h.date, (map.get(h.date) || 0) + 1);
+  }));
+  return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+}
+
+function renderDragonList() {
+  const list = $("themeList");
+  list.innerHTML = "";
+  const total = (state.dragons.stocks || []).length;
+  $("themeCount").textContent =
+    `${total} 只 · ${dragonDateCounts().length} 个命中日` +
+    (state.dragons.lack && state.dragons.lack.length ? " · 数据不全" : "");
+  const mk = (label, count, date, title) => {
+    const item = document.createElement("div");
+    item.className = "theme-item" + ((state.dragonDate || "") === (date || "") ? " active" : "");
+    item.title = title;
+    item.innerHTML = `<span class="t-name">${esc(label)}
+        <span class="t-count">${count} 只</span></span>`;
+    item.onclick = () => {
+      state.dragonDate = date;
+      list.querySelectorAll(".theme-item").forEach((x) => x.classList.remove("active"));
+      item.classList.add("active");
+      renderDragonTable();
+      // 手机上右表在左栏下方，点完日期把它滚进视野（表格为空时不动）
+      if (isNarrow() && $("dragonTable").querySelector("tbody tr")) {
+        $("dragonTable").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    };
+    return item;
+  };
+  list.appendChild(mk("全部", total, "", "窗口内所有命中过的股票"));
+  dragonDateCounts().forEach(([date, n]) => {
+    list.appendChild(mk(date, n, date, `${date} 当天涨停且量达前5日最高量 2 倍的股票`));
+  });
+  A.stagger(list.querySelectorAll(".theme-item"));
+  requestAnimationFrame(updateScrollHint);
+}
+
+function dragonRows() {
+  const rows = state.dragons.stocks || [];
+  if (!state.dragonDate) return rows;
+  return rows.filter((s) => (s.hits || []).some((h) => h.date === state.dragonDate));
+}
+
+function dragonHitTip(h) {
+  return `${h.date}：量 ${fmtVol(h.volume)} / 前5日最高 ${fmtVol(h.max5_volume)} ` +
+    `= ${h.ratio.toFixed(2)}× · 流通 ${fmtMv(h.mv)} · 低点 ${h.low > 0 ? h.low.toFixed(2) : "-"} · ` +
+    `${h.lianban ? h.lianban + " 连板" : "首板"}` +
+    (h.zt_time ? ` · 上板 ${h.zt_time}` : "") + (h.reason ? ` · ${h.reason}` : "");
+}
+
+function renderDragonTable() {
+  hideCard();
+  const rows = dragonRows();
+  const sel = state.dragonDate || "";
+  $("leaderTitle").innerHTML = `爆量龙 · ${sel || `近 ${state.dragons.window_days} 个交易日`} ` +
+    `<span class="hint">${rows.length} 只 · ${state.dragons.desc || ""}</span>`;
+  const tbody = $("dragonTable").querySelector("tbody");
+  tbody.innerHTML = "";
+  rows.forEach((s) => {
+    const tr = document.createElement("tr");
+    const tags = (s.is_st ? `<span class="dragon-tag">ST</span>` : "") +
+      (s.is_yizi ? `<span class="dragon-tag">一字</span>` : "");
+    const dates = (s.hits || []).map((h) =>
+      `<span class="dragon-date${sel && h.date === sel ? " on" : ""}">${h.date.slice(5)}</span>`
+    ).join("");
+    tr.title = (s.hits || []).map(dragonHitTip).join("\n");
+    tr.innerHTML = `
+      <td><span class="stock-code">${s.code}</span><span class="stock-name">${esc(s.name)}</span>${tags}</td>
+      <td class="dragon-dates">${dates}</td>
+      <td class="burst-ratio">${s.max_ratio.toFixed(2)}×</td>
+      <td class="dragon-mv" title="命中日流通市值">${fmtMv(s.mv)}</td>
+      <td class="dragon-low" title="爆量涨停日（最近一次 ${s.last_date}）的日内最低价，跌破即破位">${s.sig_low > 0 ? s.sig_low.toFixed(2) : "-"}</td>
+      <td>${s.lianban ? s.lianban + " 板" : "首板"}</td>
+      <td class="burst-date">${s.zt_time || "-"}</td>
+      <td class="dragon-reason" title="${esc(s.reason || "")}">${esc(s.reason || "")}</td>`;
+    tbody.appendChild(tr);
+    bindRowCard(tr, s.code);
+    tr.addEventListener("click", () => selectStockForNote(s.code, s.name));
+  });
+  A.stagger(tbody.querySelectorAll("tr"));
+}
+
+function clearDragonTable() {
+  $("dragonTable").querySelector("tbody").innerHTML = "";
+  $("leaderTitle").innerHTML = `爆量龙 <span class="hint">← 点击左侧日期查看</span>`;
+}
+
 /* 视图切换：只切 DOM 显隐 + 重渲染，涨停那套状态原样保留 */
 async function setView(v) {
   if (state.view === v) return;
   state.view = v;
-  document.body.classList.toggle("burst", v === "burst");
+  document.body.classList.toggle("burst", v !== "zt");
   document.querySelectorAll("#viewScope .seg-btn")
     .forEach((b) => b.classList.toggle("on", b.dataset.view === v));
-  $("themeHeadLabel").textContent = v === "burst" ? "爆量板块" : "题材强度";
+  $("themeHeadLabel").textContent =
+    v === "burst" ? "爆量板块" : v === "dragon" ? "爆量龙 · 按日期" : "题材强度";
   $("burstMult").hidden = v !== "burst";
   $("burstHint").hidden = v !== "burst";
-  $("leaderTable").hidden = v === "burst";
+  $("dragonHint").hidden = v !== "dragon";
+  $("leaderTable").hidden = v !== "zt";
   $("burstTable").hidden = v !== "burst";
+  $("dragonTable").hidden = v !== "dragon";
   const cand = $("btnCandidates");
-  if (cand) cand.hidden = v === "burst";
+  if (cand) cand.hidden = v !== "zt";
   hideCard();
-  // 两张表共用 right 容器，不归零会继承上一张表的滚动位置（表头被顶出视口）
+  // 三张表共用 right 容器，不归零会继承上一张表的滚动位置（表头被顶出视口）
   const right = document.querySelector("main .right");
   if (right) right.scrollTop = 0;
   const scroller = document.querySelector(".theme-scroll");
@@ -751,6 +956,10 @@ async function setView(v) {
     state.activeTheme = null;
     $("leaderTitle").innerHTML = `爆量明细 <span class="hint">← 点击左侧板块查看</span>`;
     if (state.date) await loadBurst(state.date);
+  } else if (v === "dragon") {
+    state.activeTheme = null;
+    $("leaderTitle").innerHTML = `爆量龙 <span class="hint">← 点击左侧日期查看</span>`;
+    if (state.date) await loadDragons(state.date);
   } else {
     state.burstTheme = null;
     renderThemes();
@@ -784,6 +993,36 @@ function noteCountOf(n) {
     + Object.keys((n && n.stocks) || {}).length;
 }
 
+function setNoteOpen(open) {
+  state.noteOpen = !!open;
+  localStorage.setItem("noteOpen", state.noteOpen ? "1" : "0");
+  $("noteBody").hidden = !state.noteOpen;
+  $("noteBar").classList.toggle("open", state.noteOpen);
+  $("noteToggle").textContent = state.noteOpen ? "▴" : "▾";
+  if (state.noteOpen) syncNoteInput();
+}
+
+/* 页签角标：本日=有无笔记，题材/个股=各自条数，0 条隐藏 */
+function syncNoteBadges() {
+  const n = state.notes || {};
+  const counts = {
+    day: n.day ? 1 : 0,
+    theme: Object.keys(n.themes || {}).length,
+    stock: Object.keys(n.stocks || {}).length,
+  };
+  document.querySelectorAll("#noteTabs .seg-btn").forEach((b) => {
+    let badge = b.querySelector(".tab-badge");
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "tab-badge";
+      b.appendChild(badge);
+    }
+    const c = counts[b.dataset.scope] || 0;
+    badge.textContent = c > 0 ? c : "";
+    badge.classList.toggle("show", c > 0);
+  });
+}
+
 function renderNoteBar() {
   const bar = $("noteBar");
   if (!bar) return;
@@ -795,6 +1034,7 @@ function renderNoteBar() {
   $("noteBody").hidden = !state.noteOpen;
   bar.classList.toggle("open", state.noteOpen);
   $("noteToggle").textContent = state.noteOpen ? "▴" : "▾";
+  syncNoteBadges();
   syncNoteInput();
 }
 
@@ -851,10 +1091,14 @@ async function loadNoteHistory() {
 
 function setNoteScope(scope) {
   if (!["day", "theme", "stock"].includes(scope)) return;
-  if (scope === "theme" && !state.activeTheme) return;
+  if (scope === "theme" && !state.activeTheme) {
+    if ($("noteMeta")) $("noteMeta").textContent = "先在左侧选一个题材";
+    return;
+  }
   if (scope === "stock" && !state.noteStock) return;
   flushNote();                    // 上一页签没存完的先发出去
   state.noteScope = scope;
+  setNoteOpen(true);              // 点页签即展开，避免「按钮没反应」
   syncNoteInput();
 }
 
@@ -890,6 +1134,7 @@ async function flushNote() {
   try {
     const r = await post("/api/note", p);
     applyNoteLocally(p, r);
+    syncNoteBadges();
     const t = new Date().toLocaleTimeString("zh-CN", { hour12: false }).slice(0, 5);
     if ($("noteMeta")) $("noteMeta").textContent = r.deleted ? "已清空" : `已保存 ${t}`;
   } catch (e) {
@@ -1275,11 +1520,39 @@ $("btnRun").onclick = async () => {
 // TXT ：一个文件装整个板块，「添加股票 → 上传 txt」一次导入（主力路径）
 // 图片：同花顺图片识别只认 6 位数字、一次 10~20 只，按 12 只一批出图（兜底路径）
 let clipState = { sizes: [], index: 0, total: 0, count: 0, scope: "single" };
-let thsState = { scope: "single", dir: "", files: [], images: [], skipped: [], total: 0, themes: 0 };
+let thsState = { scope: "single", source: "", dir: "", files: [], images: [], skipped: [],
+                 total: 0, themes: 0, days: 1, dates: [], rangeLabel: "" };
 let imgOpt = { font: 40, line: 56, pad: 36, dpr: 2 };
 
+/* 「合并最近 N 个交易日」：上限来自输入框的 max，兜底 5 */
+function readThsDays() {
+  const inp = $("thsDays");
+  const cap = Math.max(1, parseInt((inp && inp.max) || "5", 10) || 5);
+  const raw = parseInt((inp && inp.value) || "1", 10);
+  return Math.max(1, Math.min(Number.isFinite(raw) ? raw : 1, cap));
+}
+
+/* 把后端解析出的日期集合写到输入框旁边：多日时显示「首 ~ 尾（N 个交易日）」 */
+function setThsRange(r) {
+  if (r && Array.isArray(r.dates)) {
+    thsState.dates = r.dates;
+    thsState.rangeLabel = r.range_label || "";
+  }
+  const el = $("thsRange");
+  if (!el) return;
+  if (!thsState.rangeLabel) { el.textContent = ""; return; }
+  el.textContent = thsState.dates.length > 1
+    ? `${thsState.rangeLabel}（${thsState.dates.length} 天，同一题材合并）`
+    : thsState.rangeLabel;
+}
+
 function openThs() {
-  if (!state.activeTheme) return setStatus("请先在左侧选择题材");
+  const dragon = state.view === "dragon";
+  if (!dragon && !state.activeTheme) return setStatus("请先在左侧选择题材");
+  const keepDays = thsState.days || 1;   // 记住上次选的合并天数，其余状态重置
+  thsState = { scope: "single", source: dragon ? "dragon" : "", dir: "",
+               files: [], images: [], skipped: [],
+               total: 0, themes: 0, days: keepDays, dates: [], rangeLabel: "" };
   // 页面缓存与脚本版本不一致时缺 #thsModal：退化成纯粘贴，绝不抛错
   // （顶层抛错会中断后续所有绑定，白天模式按钮就是这么失效的）
   if (!$("thsModal")) {
@@ -1288,11 +1561,16 @@ function openThs() {
       .catch((e) => setStatus("复制失败: " + e.message));
     return;
   }
-  thsState = { scope: "single", dir: "", files: [], images: [], skipped: [], total: 0, themes: 0 };
   const clear = (id) => { const el = $(id); if (el) el.innerHTML = ""; };
   clear("thsFiles");
   clear("thsHint");
   clear("thsProgress");
+  const dayInput = $("thsDays");
+  if (dayInput) dayInput.value = thsState.days;
+  // 爆量龙池自带 30 日滚动窗口，不参与「合并最近 N 个交易日」
+  const dayRow = $("thsDaysRow");
+  if (dayRow) dayRow.hidden = dragon;
+  setThsRange();
   const single = $("thsIncludeSingle");
   if (single) single.checked = false;
   renderThsScope();
@@ -1310,40 +1588,66 @@ function openThs() {
   });
 }
 
+/* 爆量龙模式下的导出范围：single=左栏当前筛选的命中日，all=整个池子 */
+function dragonHitDate() {
+  return thsState.source === "dragon" && thsState.scope === "single"
+    ? (state.dragonDate || "") : "";
+}
+
 function renderThsScope() {
+  const dragon = thsState.source === "dragon";
   document.querySelectorAll("#thsScope .seg-btn").forEach((b) => {
     b.classList.toggle("on", b.dataset.scope === thsState.scope);
+    b.textContent = dragon
+      ? (b.dataset.scope === "single" ? "当前筛选" : "整个池子")
+      : (b.dataset.scope === "single" ? "当前题材" : "全部题材");
   });
   const sub = $("thsSub");
   if (sub) {
-    sub.textContent = thsState.scope === "single"
-      ? `当前题材：${state.activeTheme || "未选择"}`
-      : "全部题材，每个题材一个板块";
+    const range = (!dragon && thsState.dates.length > 1) ? ` · 近 ${thsState.dates.length} 日合并` : "";
+    sub.textContent = dragon
+      ? (thsState.scope === "all" ? "爆量龙池（整个池子）"
+         : `爆量龙池${state.dragonDate ? " · 命中日 " + state.dragonDate : "（全部）"}`)
+      : (thsState.scope === "single"
+        ? `当前题材：${state.activeTheme || "未选择"}`
+        : "全部题材，每个题材一个板块") + range;
   }
   const row = $("thsIncludeRow");
-  if (row) row.hidden = thsState.scope !== "all";
+  if (row) row.hidden = dragon || thsState.scope !== "all";
 }
 
 async function doClip(idx) {
+  const dragon = thsState.source === "dragon";
   const r = await post("/api/clipboard", {
     date: state.date,
-    theme: thsState.scope === "single" ? state.activeTheme : null,
+    theme: (!dragon && thsState.scope === "single") ? state.activeTheme : null,
     group_index: idx,
+    days: dragon ? 1 : thsState.days,
+    source: thsState.source,
+    hit_date: dragonHitDate(),
   });
   clipState = {
     sizes: r.group_sizes, index: idx, total: r.total_groups,
     count: r.count, scope: thsState.scope,
   };
+  setThsRange(r);
+  renderThsScope();
   renderClip();
 }
 
 function renderClip() {
-  const label = clipState.scope === "single" ? `「${state.activeTheme}」` : "全部题材";
+  const label = thsState.source === "dragon"
+    ? `「${thsState.scope === "all" ? "爆量龙池" : "爆量龙" + (state.dragonDate ? "·" + state.dragonDate.slice(5) : "")}」`
+    : (clipState.scope === "single" ? `「${state.activeTheme}」` : "全部题材");
+  const dayTag = thsState.dates.length > 1 ? `近 ${thsState.dates.length} 日` : "";
   const hint = $("clipHint");
   if (hint) {
-    hint.textContent = clipState.total > 1
-      ? `${label}共 ${clipState.count} 只代码，超过同花顺单次粘贴上限，分 ${clipState.total} 组逐组复制`
-      : `${label}共 ${clipState.count} 只代码，一次粘贴即可`;
+    const head = clipState.total > 1
+      ? `${label}${dayTag}共 ${clipState.count} 只代码，超过同花顺单次粘贴上限，分 ${clipState.total} 组逐组复制`
+      : `${label}${dayTag}共 ${clipState.count} 只代码，一次粘贴即可`;
+    hint.textContent = clipState.total > 10
+      ? `${head} · 组数较多，建议改用下面的「生成 TXT」`
+      : head;
   }
   const box = $("clipGroups");
   if (!box) return;
@@ -1352,9 +1656,12 @@ function renderClip() {
     const done = i <= clipState.index;
     const div = document.createElement("div");
     div.className = "clip-group" + (done ? " done" : "") + (i === clipState.index ? " current" : "");
+    div.title = "点这一组直接复制";
     div.innerHTML = `<span class="clip-no">第 ${i + 1} 组</span>
                      <span class="clip-size">${size} 只</span>
                      <span class="clip-status">${done ? "✓ 已复制" : "待复制"}</span>`;
+    /* 组数多时逐组点「下一组」太累：点哪组就复制哪组（按钮保留，顺序粘贴仍然顺手） */
+    div.onclick = () => { doClip(i).catch((e) => setStatus("复制失败: " + e.message)); };
     box.appendChild(div);
   });
   const next = clipState.index + 1;
@@ -1378,21 +1685,28 @@ async function doThsTxt() {
   const btn = $("thsTxtBtn");
   btn.disabled = true;
   $("thsProgress").textContent = "正在生成…";
+  const dragon = thsState.source === "dragon";
   try {
     const r = await post("/api/export/ths", {
       date: state.date,
-      theme: thsState.scope === "single" ? state.activeTheme : null,
+      theme: (!dragon && thsState.scope === "single") ? state.activeTheme : null,
       scope: thsState.scope,
       include_single: $("thsIncludeSingle").checked,
+      days: dragon ? 1 : thsState.days,
+      source: thsState.source,
+      hit_date: dragonHitDate(),
     });
+    setThsRange(r);
+    renderThsScope();
     thsState.dir = r.dir || "";
     thsState.files = r.files || [];
     thsState.skipped = r.skipped || [];
     thsState.total = r.total || 0;
     thsState.themes = r.themes || 0;
     renderThsFiles(r.hint);
+    const dayTag = thsState.dates.length > 1 ? `近 ${thsState.dates.length} 日 · ` : "";
     $("thsProgress").textContent = r.total
-      ? `已生成 ${thsState.files.length} 个 txt，共 ${r.total} 只 / ${r.themes} 个题材`
+      ? `${dayTag}已生成 ${thsState.files.length} 个 txt，共 ${r.total} 只 / ${r.themes} 个题材`
       : "";
     if (r.dir && $("thsReveal").checked && thsState.files.length) {
       await revealPath(thsState.files[0].path);
@@ -1406,7 +1720,8 @@ async function doThsTxt() {
 
 /* 生成图片：canvas 渲染 → base64 → 一次回传落盘 */
 async function doThsImg() {
-  if (thsState.scope !== "single") {
+  const dragon = thsState.source === "dragon";
+  if (!dragon && thsState.scope !== "single") {
     return setStatus("图片请切到「当前题材」再生成：同花顺一次只识别 10~20 只");
   }
   const btn = $("thsImgBtn");
@@ -1414,8 +1729,13 @@ async function doThsImg() {
   $("thsProgress").textContent = "正在渲染图片…";
   try {
     const r = await post("/api/export/ths", {
-      date: state.date, theme: state.activeTheme, scope: "single", include_single: false,
+      date: state.date, theme: dragon ? null : state.activeTheme, scope: "single",
+      include_single: false,
+      days: dragon ? 1 : thsState.days,
+      source: thsState.source,
+      hit_date: dragonHitDate(),
     });
+    setThsRange(r);
     if (r.img_opt) imgOpt = r.img_opt;
     if (!r.images || !r.images.length) {
       $("thsProgress").textContent = r.hint || "没有可出图的题材";
@@ -1509,9 +1829,13 @@ function showImagePreview(canvases) {
 
 async function saveImagesToPhone(canvases) {
   const safe = (state.activeTheme || "题材").replace(/[\\/:*?"<>|\s]/g, "");
+  /* 多日合并时文件名用区间（state.date 只代表请求的那一天，会和张数对不上） */
+  const stamp = thsState.rangeLabel
+    ? thsState.rangeLabel.replace(/\s*~\s*/, "_").replace(/\s/g, "")
+    : state.date;
   const files = [];
   for (let i = 0; i < canvases.length; i++) {
-    const f = await canvasToFile(canvases[i], `${safe}_${state.date}_${i + 1}.png`);
+    const f = await canvasToFile(canvases[i], `${safe}_${stamp}_${i + 1}.png`);
     if (f) files.push(f);
   }
   if (!files.length) return { mode: "none", count: 0, msg: "图片生成失败，可改用 TXT" };
@@ -1575,7 +1899,7 @@ async function revealPath(p) {
 async function openThsFolder() {
   const hint = $("thsHint");
   try {
-    const r = await post("/api/export/open", { date: state.date });
+    const r = await post("/api/export/open", { date: state.date, days: thsState.days });
     if (hint) hint.textContent = r.ok ? "" : (r.hint || "");
   } catch (e) {
     if (hint) hint.textContent = "打开文件夹失败: " + e.message;
@@ -1704,6 +2028,13 @@ function bindThs() {
   const btn = $("btnClipboard");
   if (btn) btn.onclick = openThs;
   if (!$("thsModal")) return;            // 旧页面：openThs 内部已退化为纯粘贴
+
+  /* 记住上次选的「合并最近 N 个交易日」，下次打开弹窗直接用 */
+  try {
+    const saved = parseInt(localStorage.getItem("ths.days") || "1", 10);
+    const cap = Math.max(1, parseInt(($("thsDays") || {}).max || "5", 10) || 5);
+    if (Number.isFinite(saved) && saved >= 1) thsState.days = Math.min(saved, cap);
+  } catch (_) { /* 隐私模式忽略 */ }
   const scope = $("thsScope");
   if (scope) {
     scope.onclick = async (e) => {
@@ -1729,6 +2060,36 @@ function bindThs() {
   if (img) img.onclick = doThsImg;
   const openBtn = $("thsOpenBtn");
   if (openBtn) openBtn.onclick = openThsFolder;
+
+  /* 合并最近 N 个交易日：改了就重新解析粘贴分组，并把上一次的文件结果清掉
+     （N 变了，旧目录和旧文件行都已经不对应）。防抖 300ms，避免连点数字框发一串请求 */
+  const daysInput = $("thsDays");
+  if (daysInput) {
+    let timer = 0;
+    daysInput.onchange = daysInput.oninput = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const n = readThsDays();
+        daysInput.value = n;
+        if (n === thsState.days) return;
+        thsState.days = n;
+        thsState.dates = [];
+        thsState.rangeLabel = "";
+        try { localStorage.setItem("ths.days", String(n)); } catch (_) { /* 隐私模式忽略 */ }
+        const rng = $("thsRange");
+        if (rng) rng.textContent = "解析中…";
+        ["thsFiles", "thsProgress", "thsHint"].forEach((id) => {
+          const el = $(id);
+          if (el) el.innerHTML = "";
+        });
+        try {
+          await doClip(0);
+        } catch (err) {
+          if (rng) rng.textContent = err.message;
+        }
+      }, 300);
+    };
+  }
 }
 try { bindThs(); } catch (e) { console.error("绑定导入同花顺面板失败", e); }
 
@@ -2077,14 +2438,7 @@ try {
   state.noteOpen = localStorage.getItem("noteOpen") === "1";
   $("noteBody").hidden = !state.noteOpen;
 
-  $("noteToggle").addEventListener("click", () => {
-    state.noteOpen = !state.noteOpen;
-    localStorage.setItem("noteOpen", state.noteOpen ? "1" : "0");
-    $("noteBody").hidden = !state.noteOpen;
-    $("noteBar").classList.toggle("open", state.noteOpen);
-    $("noteToggle").textContent = state.noteOpen ? "▴" : "▾";
-    if (state.noteOpen) syncNoteInput();
-  });
+  $("noteToggle").addEventListener("click", () => setNoteOpen(!state.noteOpen));
 
   $("noteTabs").addEventListener("click", (e) => {
     const b = e.target.closest(".seg-btn");
@@ -2106,6 +2460,20 @@ try {
   });
   input.addEventListener("blur", () => { flushNote(); });
 } catch (e) { console.error("绑定笔记失败", e); }
+
+/* ---------- 龙头梯队排序：桌面表头 + 移动端排序条 ---------- */
+try {
+  $("leaderTable").querySelector("thead").addEventListener("click", (e) => {
+    const th = e.target.closest("th[data-sort]");
+    if (th) setLeaderSort(th.dataset.sort);
+  });
+  const sortBar = $("leaderSortBar");
+  if (sortBar) sortBar.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sort]");
+    if (b) setLeaderSort(b.dataset.sort);
+  });
+  syncSortHead();   // 初始高亮「龙序」
+} catch (e) { console.error("绑定龙头排序失败", e); }
 
 /* ---------- 题材列表滚动提示 ---------- */
 $("themeList").addEventListener("scroll", updateScrollHint, { passive: true });

@@ -41,6 +41,19 @@ _CONCEPT_SUFFIX_RE = re.compile(r"(概念|板块|指数|题材|产业链)$")
 # 剥掉后参与原因词的包含匹配：「机器人」⊂「人形机器人」才能归进机器人板块
 _THEME_SUFFIX_RE = re.compile(r"(概念|产业|板块|指数|题材|产业链)$")
 
+# 同花顺盘中还没写出涨停原因时，会把新股标成「其它」。这类占位词既不能单独
+# 成题材（否则每天凭空多一个「其它」板块，把连板股的光伏/液冷归属全吃掉），
+# 也要当成「原因未出」去触发沿用上次原因（闽发铝业 11-05 就是这么丢的光伏）。
+PLACEHOLDER_REASONS = frozenset({"其它", "其他", "无", "未知", "暂无", "待定",
+                                 "-", "--", "—", "/", "N/A", "na"})
+
+
+def has_reason(reason: str | None) -> bool:
+    """是否有**实质**涨停原因（排除空串和「其它」这类占位词）。"""
+    r = (reason or "").strip()
+    return bool(r) and r not in PLACEHOLDER_REASONS
+
+
 # ---------------------------------------------------------------- 业绩语义归一
 # 同花顺的涨停原因对「业绩好」有十几种写法：三季报增长/三季报大增/三季报高增/
 # 三季报净利增长/三季度净利增/第三季度业绩高增……字面互不包含，靠词表穷举
@@ -65,18 +78,55 @@ CROSS_BUCKETS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
     "大消费": (
         ("旅游酒店", ("旅游", "机场航空", "酒店")),
         ("零售百货", ("零售", "商业百货")),
-        ("饮料酒水", ("食品饮料", "酿酒")),
+        ("食品饮料", ("食品饮料", "乳业", "休闲食品", "矿泉水", "低温鲜奶")),
         ("服装家纺", ("服装家纺", "服装")),
     ),
 }
 
+# 消费类大板块：它们的成员自动聚进「大消费」（用户口径：零售/服装/食品/旅游
+# 都是大消费的子类，不该各自孤立）。命中框架时仍归原题材，这里只是**额外**聚合。
+# 酿酒不在这里：酒和食品是两条资金逻辑，酒类保持独立题材，不混进大消费。
+CONSUMER_THEMES = frozenset({
+    "零售", "商业百货", "服装家纺", "食品饮料", "旅游", "家电", "免税",
+})
 
-def _cross_bucket(theme: str, themes: list[str]) -> str:
+
+# 细分词反推四桶：成员可能只命中大消费的细分词（矿泉水/高端女装），
+# 归属里没有「食品饮料」「服装家纺」这类大板块名，靠字面特征兜底。
+_BUCKET_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("旅游酒店", ("旅游", "酒店", "景区", "民宿", "免税店")),
+    ("服装家纺", ("服装", "女装", "男装", "夹克", "鞋", "纺", "家纺", "童装", "帽")),
+    ("零售百货", ("零售", "百货", "免税", "超市", "便利", "连锁", "门店")),
+    # 不含「酒」字：酒类走独立题材（酿酒），不进大消费的食品饮料桶
+    ("食品饮料", ("奶", "水", "食", "饮", "面点", "零食", "调味", "乳", "糖")),
+)
+
+
+def _cross_bucket(theme: str, themes: list[str], raw: str = "") -> str:
     buckets = CROSS_BUCKETS.get(theme)
     if not buckets:
         return ""
-    hits = [label for label, names in buckets if any(t in names for t in themes)]
+    text = " ".join([*themes, raw or ""])
+    hits = [label for label, names in buckets
+            if any(n in text for n in names)]
+    if not hits:
+        for label, hints in _BUCKET_HINTS:
+            if any(h in (raw or "") for h in hints):
+                hits.append(label)
     return ",".join(hits[:3])
+
+
+def _sub_tag3(bucket: str, raw: str) -> str:
+    """三层结构的二级标签：二级=四桶（饮料酒水），三级=具体细分（矿泉水）。
+
+    形如「饮料酒水/矿泉水」：前端按「/」分层，第一段做分组标题，第二段显示在
+    股票名后面。没有桶或没有细分的，原样返回（不硬造层级）。
+    """
+    bucket = (bucket or "").strip()
+    raw = (raw or "").strip()
+    if bucket and raw:
+        return f"{bucket}/{raw}"
+    return bucket or raw
 
 
 def _performance_theme(word: str) -> str | None:
@@ -319,20 +369,39 @@ class ReasonClusterer(Clusterer):
         # 单只的冷门主线（如某天只有一只冰雪产业）照样显示。
         before = len(clusters)
         family_names = {f for _, f in self._patterns}
-        anchors = {
-            k: v for k, v in clusters.items()
-            if (k in self._kpl_themes or k in family_names
-                or len(v) >= 2 or self._is_kept(k))
-        }
-        clusters = anchors
+
+        def _prune_anchors(tag: str) -> None:
+            """把「不在框架里、又只有 1 只」的孤词块摘掉（就地改写 clusters/seen）。
+
+            两处调用：原因归堆后、沿用上次原因后。后一处不能省 —— 沿用是把历史
+            原因重新喂进聚类，那些老原因里的杂词（「10亿投资」「北美订单」）会
+            凭空再造一堆单股题材（2026-11-05 实测 89 个单只题材）。
+            """
+            nonlocal clusters
+            keep = {
+                k: v for k, v in clusters.items()
+                if (k in self._kpl_themes or k in family_names
+                    or len(v) >= 2 or self._is_kept(k))
+            }
+            dropped = [k for k in clusters if k not in keep]
+            if dropped:
+                for k in dropped:
+                    seen.pop(k, None)
+                clusters = keep
+                log.info("%s：摘掉孤词题材 %d 个（%s）", tag, len(dropped),
+                         "、".join(dropped[:10]))
+
+        _prune_anchors("原因归堆后")
+        anchor_count = len(clusters)
 
         # 2. 盘中原因未出的股：沿用最近一次的涨停原因归类。
         #    同花顺的涨停原因常盘中还没写出来，但股票已经连板（青岛食品、地素时尚
         #    都出现过）。上次原因是复盘用过的资金逻辑，直接沿用比瞎猜概念可靠。
         #    盘后 reason 出来后，当天的真实原因会自然覆盖这里的结果。
+        #    「其它」也按未出处理：同花顺盘中给新股打的就是这个占位词。
         inherited: set[str] = set()
         for s in stocks:
-            if s.get("reason"):
+            if has_reason(s.get("reason")):
                 continue
             hist = self.repo.last_reason(s["code"])
             if not hist or not hist.get("reason"):
@@ -364,13 +433,20 @@ class ReasonClusterer(Clusterer):
         if inherited:
             log.info("盘中原因未出，沿用上次原因归类: %d 只", len(inherited))
 
+        # 沿用会重新引入历史原因里的杂词，再摘一次孤词；沿用后什么都没剩下的
+        # 股票退回「未归属」，交给下面的概念补全/兜底去认领。
+        _prune_anchors("沿用上次原因后")
+        placed = {m["code"] for v in clusters.values() for m in v}
+        for code in [c for c in inherited if c not in placed]:
+            inherited.discard(code)
+
         # 3. 概念补全（成员制）：只补「涨停原因为空、也没有历史原因」的股票。
         #    有涨停原因的股票以 reason 为准，不参与概念补全，
         #    否则静态概念（如「低空经济」）会把 reason 没写该题材的涨停股拖进来。
         #    只认「核心概念」（与主线同名、且成分不过宽），宽泛概念一律不认。
         sizes = self._concept_sizes()
         for s in stocks:
-            if s.get("reason") or s["code"] in inherited:
+            if has_reason(s.get("reason")) or s["code"] in inherited:
                 continue
             for c in self.repo.concepts_of(s["code"]):
                 key = self._concept_theme(c)
@@ -438,23 +514,46 @@ class ReasonClusterer(Clusterer):
 
         # 5. 横切题材细分桶：大消费/羊字辈这类没有自己的细分词，按成员的
         #    **其他归属**映射到固定子类（旅游酒店/零售百货/饮料酒水/服装家纺）。
-        #    覆盖而不是补充：横切主线要看的是「它属于哪条线」，不是成员的细节标签。
+        #    三层结构：二级=四桶，三级=成员原来的具体细分（矿泉水/高端女装）。
+        #    只处理 CROSS_BUCKETS 里配了的横切题材，框架题材不动。
         if clusters:
             code_themes: dict[str, list[str]] = {}
             for theme, members in clusters.items():
                 for m in members:
                     code_themes.setdefault(m["code"], []).append(theme)
             for theme, members in clusters.items():
-                if theme in self._kpl_themes:
-                    continue          # 框架题材自己有细分，不动
+                if theme not in CROSS_BUCKETS:
+                    continue
                 for m in members:
-                    bucket = _cross_bucket(theme, code_themes.get(m["code"], []))
+                    raw = m.get("sub_tags") or ""
+                    bucket = _cross_bucket(
+                        theme, code_themes.get(m["code"], []), raw)
                     if bucket:
-                        m["sub_tags"] = bucket
+                        m["sub_tags"] = _sub_tag3(bucket, raw)
+
+        # 6. 消费类聚合：零售/服装/食品/旅游/酿酒等消费大板块的成员，自动
+        #    **额外**归进「大消费」。用户口径：这些都是大消费的子类，七匹狼
+        #    （服装）、百大集团（零售）该在大消费下能看到；命中框架的仍归原
+        #    题材，这里只是加一份归属。二级=四桶，三级=源题材的细分。
+        if clusters:
+            for theme, members in list(clusters.items()):
+                if theme not in CONSUMER_THEMES:
+                    continue
+                bucket = clusters.setdefault("大消费", [])
+                codes = seen.setdefault("大消费", set())
+                for m in members:
+                    if m["code"] in codes:
+                        continue
+                    row = dict(m)
+                    raw = m.get("sub_tags") or ""
+                    row["sub_tags"] = _sub_tag3(
+                        _cross_bucket("大消费", [theme], raw) or theme, raw)
+                    bucket.append(row)
+                    codes.add(m["code"])
 
         log.info(
             "涨停原因聚类: %d 只涨停 -> %d 个题材锚点（>=%d 只 %d 个），补全+归并后 %d 个题材",
-            len(stocks), before, self.min_size, len(anchors), len(clusters),
+            len(stocks), before, self.min_size, anchor_count, len(clusters),
         )
         return dict(sorted(clusters.items(), key=lambda kv: -len(kv[1])))
 
@@ -562,7 +661,7 @@ class ReasonClusterer(Clusterer):
         out: list[str] = []
         for part in _SPLIT_RE.split(reason):
             kw = part.strip()
-            if not kw or kw in self.stopwords:
+            if not kw or kw in self.stopwords or kw in PLACEHOLDER_REASONS:
                 continue
             if kw not in out:
                 out.append(kw)

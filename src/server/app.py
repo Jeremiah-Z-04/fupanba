@@ -39,6 +39,9 @@ class DateReq(BaseModel):
     date: str | None = None
     theme: str | None = None          # 仅剪贴板用：指定题材则只导该题材
     group_index: int | None = None    # 仅剪贴板用：分次复制时指定第几组（0 起）
+    days: int = 1                     # 仅剪贴板用：合并最近 N 个有数据的交易日
+    source: str = ""                  # dragon = 导爆量龙池（忽略 theme）
+    hit_date: str | None = None       # dragon 模式：只导那天命中过的票，空=整池
 
 class BackfillReq(BaseModel):
     days: int = 30
@@ -79,6 +82,9 @@ class ExportThsReq(BaseModel):
     theme: str | None = None          # scope=single 时必填
     scope: str = "single"             # single | all
     include_single: bool = False      # all 模式下是否保留只含 1 只的题材
+    days: int = 1                     # 合并最近 N 个有数据的交易日（1=当日，老行为）
+    source: str = ""                  # dragon = 导爆量龙池（忽略 theme，单一分组）
+    hit_date: str | None = None       # dragon 模式：只导那天命中过的票，空=整池
 
 class ImageItem(BaseModel):
     path: str
@@ -92,6 +98,7 @@ class RevealReq(BaseModel):
 
 class OpenThsReq(BaseModel):
     date: str | None = None
+    days: int = 1                     # 与导出时一致：>1 则定位区间目录
 
 
 # ---------------- 题材框架（kpl_theme） ----------------
@@ -199,6 +206,20 @@ def create_app() -> FastAPI:
         """读取/写入类接口统一落到「实际交易日」：休市日自动用上一交易日，
         避免前端拿着休市日期查不到任何数据（采集/复盘接口除外，它们要回传休市标记）。"""
         return cal.resolve(_raw(s))["trade_date"]
+
+    def _ths_range(s: str | None, days: int) -> tuple[date, list[str], str, str]:
+        """导入同花顺的日期口径：返回 (实际交易日, 日期列表, 目录标识, 范围文案)。
+
+        days=1 完全走老路径（列表就是当天，不查库），保证单日导出的目录名、
+        文件名与改动前逐字节一致；days>1 才去库里找最近 N 个有复盘数据的交易日。
+        """
+        d = _d(s)
+        max_days = max(1, int(cfg.get("export.ths.max_days", 5) or 5))
+        n = max(1, min(int(days or 1), max_days))
+        dates = [d.isoformat()] if n == 1 else ths.resolve_dates(pipe.db, d, n)
+        name = ths.range_dir_name(dates) or d.isoformat()
+        label = dates[0] if len(dates) <= 1 else f"{dates[0]} ~ {dates[-1]}"
+        return d, dates, name, label
 
     # ---------------- 页面 ----------------
     @app.get("/")
@@ -628,6 +649,17 @@ def create_app() -> FastAPI:
         from src.core import volume_surge as vs
         return vs.JOB.snapshot()
 
+    @app.get("/api/volume/dragons")
+    def api_volume_dragons(date: str | None = None):
+        """爆量龙：近 N 个交易日里涨停且量≥前5日最高量×M 的股票池（含命中日期）。
+
+        纯本地现算（daily_volume + daily_zt_pool），不落库；
+        量数据缺天时返回 lack + hint，前端明示结果不全。
+        """
+        d = _d(date)
+        from src.core import volume_dragon as vd
+        return vd.dragon_payload(pipe.db, cal, cfg, d)
+
     @app.get("/api/isolated")
     def api_isolated(date: str | None = None):
         """独立个股题材：只有 1~2 只股、且这些股没出现在其他任何题材里的小板块。
@@ -1030,22 +1062,20 @@ def create_app() -> FastAPI:
     # ---------------- 导出 ----------------
     @app.post("/api/clipboard")
     def api_clipboard(req: DateReq):
-        d = _d(req.date)
-        sql = ("SELECT l.code FROM leader_result l "
-               "JOIN theme_result t ON t.trade_date=l.trade_date "
-               "  AND t.theme_name=l.theme_name "
-               "WHERE l.trade_date=? AND l.is_removed=0 ")
-        params: tuple = (d.isoformat(),)
-        if req.theme:
-            sql += "AND l.theme_name=? "
-            params += (req.theme,)
-        sql += "ORDER BY t.member_count DESC, t.zt_count DESC, l.final_rank"
-        rows = pipe.db.query(sql, params)
+        d, dates, range_name, range_label = _ths_range(req.date, req.days)
+        is_dragon = (req.source or "").lower() == "dragon"
+        if is_dragon:
+            from src.core import volume_dragon as vd
+            rows = vd.export_codes(pipe.db, cal, cfg, d,
+                                   (req.hit_date or "").strip() or None)
+        else:
+            rows = ths.collect_codes_multi(pipe.db, dates, req.theme or None)
         if not rows:
-            raise HTTPException(404, f"{d} 无可导出的题材成分股")
-        groups = build_code_groups([dict(r) for r in rows], cfg)
+            raise HTTPException(404, "爆量龙池当前没有可导出的股票" if is_dragon
+                               else f"{range_label} 无可导出的题材成分股")
+        groups = build_code_groups(rows, cfg)
         if not groups:
-            raise HTTPException(404, f"{d} 无可导出的题材成分股")
+            raise HTTPException(404, f"{range_label} 无可导出的题材成分股")
         idx = max(0, min(req.group_index or 0, len(groups) - 1))
         try:
             copy_to_clipboard(groups[idx])
@@ -1058,37 +1088,52 @@ def create_app() -> FastAPI:
             "total_groups": len(groups),
             "group_sizes": [g.count(sep) + 1 for g in groups],
             "count": len({r["code"] for r in rows}),
+            "dates": dates,
+            "range_label": range_label,
         }
 
     # ---------------- 导出到同花顺（txt / 图片） ----------------
     @app.post("/api/export/ths")
     def api_export_ths(req: ExportThsReq):
-        d = _d(req.date)
+        d, dates, range_name, range_label = _ths_range(req.date, req.days)
         scope = (req.scope or "single").lower()
+        is_dragon = (req.source or "").lower() == "dragon"
         if scope not in {"single", "all"}:
             raise HTTPException(400, f"未知的导出范围: {req.scope}")
-        if scope == "single" and not req.theme:
+        if scope == "single" and not req.theme and not is_dragon:
             raise HTTPException(400, "请先在左侧选择题材")
 
-        rows = ths.collect_codes(pipe.db, d, req.theme if scope == "single" else None)
+        base = {"ok": True, "date": d.isoformat(), "dates": dates,
+                "range_label": range_label, "dir": "", "files": [], "images": [],
+                "skipped": [], "total": 0, "themes": 0, "img_truncated": False}
+        if not dates:
+            return {**base, "hint": f"最近 {req.days} 个交易日内没有复盘数据，先点「开始复盘」"}
+
+        if is_dragon:
+            from src.core import volume_dragon as vd
+            rows = vd.export_codes(pipe.db, cal, cfg, d,
+                                   (req.hit_date or "").strip() or None)
+        else:
+            rows = ths.collect_codes_multi(pipe.db, dates, req.theme if scope == "single" else None)
         if not rows:
-            hint = (f"{d} 无复盘数据，请先点「开始复盘」" if scope == "all"
-                    else f"{d}「{req.theme}」无成分股，请先复盘或检查题材名")
-            return {"ok": True, "date": d.isoformat(), "dir": "", "files": [], "images": [],
-                    "skipped": [], "total": 0, "themes": 0, "hint": hint}
+            if is_dragon:
+                hint = "爆量龙池当前没有可导出的股票"
+            else:
+                hint = (f"{range_label} 无复盘数据，请先点「开始复盘」" if scope == "all"
+                        else f"{range_label}「{req.theme}」无成分股，请先复盘或检查题材名")
+            return {**base, "hint": hint}
 
         groups = ths.group_by_theme(rows)
         skipped: list[dict] = []
-        if scope == "all":
+        if scope == "all" and not is_dragon:
             floor = 1 if req.include_single else int(cfg.get("export.ths.min_members", 2) or 1)
             groups, skipped = ths.filter_themes(
                 groups, floor, int(cfg.get("export.ths.max_themes", 30) or 0))
         if not groups:
-            return {"ok": True, "date": d.isoformat(), "dir": "", "files": [], "images": [],
-                    "skipped": skipped, "total": 0, "themes": 0,
+            return {**base, "skipped": skipped,
                     "hint": "筛选后没有可导出的题材（只含 1 只的题材默认跳过，可勾选放开）"}
 
-        day = ths.day_dir(cfg, d.isoformat())
+        day = ths.day_dir(cfg, range_name)
         txt_chunk = int(cfg.get("export.ths.txt_chunk", 0) or 0)
         img_chunk = int(cfg.get("export.ths.img_chunk", 12) or 12)
         safe = ths.unique_names([th for th, _ in groups])
@@ -1096,40 +1141,49 @@ def create_app() -> FastAPI:
         files: list[dict] = []
         images: list[dict] = []
         for th, codes in groups:
-            for b in ths.plan_txt_batches(safe[th], codes, d.isoformat(), txt_chunk):
+            for b in ths.plan_txt_batches(safe[th], codes, range_name, txt_chunk):
                 p = ths.write_txt_file(day / b["name"], b["codes"])
                 files.append({"name": b["name"], "kind": "txt", "index": b["index"],
                               "total": b["total"], "count": b["count"], "theme": th,
                               "path": str(p)})
-            if scope == "single":
-                for b in ths.plan_image_batches(safe[th], codes, d.isoformat(), img_chunk):
+            if scope == "single" or is_dragon:
+                for b in ths.plan_image_batches(safe[th], codes, range_name, img_chunk):
                     images.append({"name": b["name"], "index": b["index"], "total": b["total"],
                                    "count": b["count"], "codes": b["codes"], "theme": th,
                                    "path": str(day / b["name"])})
 
-        if scope == "all":
+        # 多日合并后成员变多，出图张数可能撑爆前端一次回传的 40 张上限：
+        # 截断并明示，让用户在点「生成图片」之前就知道「其余请用 TXT」
+        img_truncated = False
+        img_cap = int(cfg.get("export.ths.img_max_batches", 40) or 40)
+        if len(images) > img_cap:
+            images = images[:img_cap]
+            img_truncated = True
+
+        if scope == "all" and not is_dragon:
             merged = ths.global_dedup(groups)
-            name = f"00_全部题材_{d.isoformat()}.txt"
+            name = f"00_全部题材_{range_name}.txt"
             p = ths.write_txt_file(day / name, merged)
             files.insert(0, {"name": name, "kind": "txt", "index": 1, "total": 1,
                              "count": len(merged), "theme": "全部题材（合并去重）",
                              "path": str(p)})
 
         # 只有在整批导出时才清理其它题材的旧 txt；单独导一个题材不该动别人的文件
-        if scope == "all":
+        if scope == "all" and not is_dragon:
             ths.delete_stale_txt(day, {f["name"] for f in files})
         ths.prune_old_dirs(ths.export_root(cfg), int(cfg.get("export.ths.keep_days", 7) or 0))
 
         return {
-            "ok": True,
-            "date": d.isoformat(),
+            **base,
             "dir": str(day),
             "files": files,
             "images": images,
             "skipped": skipped,
             "total": len({c for _, cs in groups for c in cs}),
             "themes": len(groups),
-            "hint": "",
+            "hint": ("图片张数超过上限，只出了前 %d 张；其余成员请用 TXT 导入" % img_cap
+                     if img_truncated else ""),
+            "img_truncated": img_truncated,
             "img_opt": {
                 "font": int(cfg.get("export.ths.img_font_px", 40) or 40),
                 "line": int(cfg.get("export.ths.img_line_px", 56) or 56),
@@ -1172,11 +1226,11 @@ def create_app() -> FastAPI:
         目录由后端按日期解析，不依赖前端 state——页面刷新后 thsState.dir 是空的，
         前端拿空路径去点按钮会「没反应」，这是之前那个问题的根因。
         """
-        d = _d(req.date)
-        day = ths.peek_day_dir(cfg, d.isoformat())
+        d, dates, range_name, range_label = _ths_range(req.date, req.days)
+        day = ths.peek_day_dir(cfg, range_name)
         if not day.is_dir() or not any(day.iterdir()):
             return {"ok": False, "dir": str(day),
-                    "hint": f"{d} 还没有导出记录，请先点「生成 TXT」"}
+                    "hint": f"{range_label} 还没有导出记录，请先点「生成 TXT」"}
         # 选中最新生成的文件而不是只开目录：窗口会被带到前台，也直接看出该传哪个文件
         files = sorted((p for p in day.iterdir() if p.is_file()),
                        key=lambda p: p.stat().st_mtime, reverse=True)

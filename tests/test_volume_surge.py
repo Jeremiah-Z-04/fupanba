@@ -64,15 +64,15 @@ class ScanRowsTest(unittest.TestCase):
             ("600005", [0, 800, 900, 700, 600], 5000),
         ]
         for code, hist, today_vol in rows:
-            data = [(d, code, v, v * 10.0, 10.0, 10.0)
+            data = [(d, code, v, v * 10.0, 10.0, 10.0, 5.0)
                     for d, v in zip(DAYS[:5], hist)]
-            data.append((TODAY, code, today_vol, today_vol * 10.0, 11.0, 10.0))
+            data.append((TODAY, code, today_vol, today_vol * 10.0, 11.0, 10.0, 5.0))
             self.repo.save_day_batch(data)
         # D 只有 3 天
         self.repo.save_day_batch([
-            ("2026-10-28", "600004", 900, 9000.0, 10.0, 10.0),
-            ("2026-10-29", "600004", 950, 9500.0, 10.0, 10.0),
-            (TODAY, "600004", 5000, 50000.0, 11.0, 10.0),
+            ("2026-10-28", "600004", 900, 9000.0, 10.0, 10.0, 5.0),
+            ("2026-10-29", "600004", 950, 9500.0, 10.0, 10.0, 5.0),
+            (TODAY, "600004", 5000, 50000.0, 11.0, 10.0, 5.0),
         ])
 
     def tearDown(self):
