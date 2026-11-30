@@ -350,6 +350,23 @@ input[type="date"], input[type="text"], select {
   background: var(--bg-elevated); color: var(--text);
   border-color: var(--glass-border);
 }
+/* 日间模式：三个视图切换（涨停题材/爆量题材/爆量龙）在白底上几乎看不见，
+   加深轨道底、给选中项加阴影和主题色描边，一眼能看出当前在哪个视图 */
+[data-theme="light"] .seg {
+  background: rgba(0, 0, 0, 0.07);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+[data-theme="light"] .seg-btn { color: #4a4a4f; }
+[data-theme="light"] .seg-btn:hover { color: #1c1c1e; }
+[data-theme="light"] .seg-btn.on {
+  background: #ffffff; color: #1c1c1e;
+  border-color: rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+}
+/* 左栏视图切换用主题红做选中强调，和右侧内容呼应 */
+[data-theme="light"] .left-scope .seg-btn.on {
+  color: var(--up); border-color: rgba(255, 59, 48, 0.35);
+}
 
 .ths-sec {
   margin-top: var(--s4); padding-top: var(--s4);
@@ -695,11 +712,113 @@ h2 .hint, h2 span { color: var(--text-tertiary); font-size: 12px; font-weight: 4
 
 /* 移动端排序条（窄屏替代被隐藏的表头） */
 .leader-sort-bar { display: none; }
+
+/* 连板筛选条：桌面 + 移动都显示，放在排序条上方 */
+.leader-filter-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin: 0 0 var(--s2); padding: 0;
+}
+.leader-filter-bar .lfb-label {
+  font-size: 11px; color: var(--text-tertiary); margin-right: 2px;
+}
+.lfb-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+.lfb-chip {
+  border: 1px solid var(--glass-border); background: transparent;
+  color: var(--text-secondary); font-size: 11.5px; line-height: 1;
+  padding: 5px 9px; border-radius: 999px; cursor: pointer;
+  transition: all 0.15s var(--ease-expo);
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.lfb-chip:hover { color: var(--text); border-color: var(--text-tertiary); }
+.lfb-chip b {
+  font-size: 10.5px; font-weight: 600; color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.lfb-chip.on {
+  color: var(--blue); border-color: var(--blue); font-weight: 600;
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+}
+.lfb-chip.on b { color: var(--blue); }
+.lfb-status {
+  margin-left: auto; font-size: 11px; color: var(--text-tertiary);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.lfb-status b { color: var(--text-secondary); font-weight: 600; }
+.lfb-status em { color: var(--blue); font-style: normal; font-weight: 600; }
+
+/* 市值区间输入：紧跟连板筛选，和 chip 同高不抢戏 */
+.lfb-mv {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 11px; color: var(--text-tertiary);
+  margin-left: 4px; padding-left: 8px;
+  border-left: 1px solid var(--fill-line);
+}
+.lfb-mv-label { margin-right: 1px; }
+.lfb-mv-tilde { color: var(--text-tertiary); }
+.lfb-mv-unit { color: var(--text-tertiary); }
+.lfb-mv-input {
+  width: 46px; padding: 4px 6px; box-sizing: border-box;
+  border: 1px solid var(--glass-border); border-radius: var(--r-sm);
+  background: transparent; color: var(--text-secondary);
+  font-size: 11px; font-variant-numeric: tabular-nums;
+  transition: border-color 0.15s var(--ease-expo), color 0.15s var(--ease-expo);
+  -moz-appearance: textfield; appearance: textfield;
+}
+.lfb-mv-input::-webkit-outer-spin-button,
+.lfb-mv-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.lfb-mv-input:focus {
+  outline: none; color: var(--text); border-color: var(--blue);
+}
+.lfb-mv-input::placeholder { color: var(--text-tertiary); opacity: 0.65; }
+
+/* 排除项（ST/创业板/科创板/北交所）：勾选=剔除，用金色描边区分于蓝色的「只看」筛选 */
+.lfb-ex {
+  display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap;
+  margin-left: 4px; padding-left: 8px;
+  border-left: 1px solid var(--fill-line);
+}
+.lfb-ex-chip {
+  border: 1px solid var(--glass-border); background: transparent;
+  color: var(--text-secondary); font-size: 11.5px; line-height: 1;
+  padding: 5px 9px; border-radius: 999px; cursor: pointer;
+  transition: all 0.15s var(--ease-expo);
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.lfb-ex-chip:hover { color: var(--text); border-color: var(--text-tertiary); }
+.lfb-ex-chip b {
+  font-size: 10.5px; font-weight: 600; color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.lfb-ex-chip.empty { opacity: 0.42; }
+.lfb-ex-chip.on {
+  color: var(--gold); border-color: var(--gold);
+  background: var(--gold-dim); font-weight: 600;
+}
+.lfb-ex-chip.on b { color: var(--gold); }
+/* 勾选后用「划线」表达剔除语义，不靠记忆 */
+.lfb-ex-chip.on { text-decoration: line-through; text-decoration-thickness: 1px; }
+.lfb-ex-chip.on b { text-decoration: none; }
+.lfb-dir {
+  border: 1px solid var(--glass-border); background: transparent;
+  color: var(--text-secondary); font-size: 12px; line-height: 1;
+  width: 26px; height: 26px; border-radius: 999px; cursor: pointer;
+  transition: all 0.15s var(--ease-expo);
+  flex-shrink: 0;
+}
+.lfb-dir:hover { color: var(--blue); border-color: var(--blue); }
+.lfb-dir[hidden] { display: none; }
+
+/* 筛选后空列表 */
+#leaderTable tr.leader-empty td {
+  text-align: center; color: var(--text-tertiary);
+  font-size: 12.5px; padding: 32px 8px;
+}
 #leaderTable td {
   padding: 11px 8px; white-space: nowrap;
   font-size: 13.5px;
   border-bottom: 1px solid var(--fill-line);
 }
+#leaderTable td.mv { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 #leaderTable tbody tr { transition: background 0.15s var(--ease-expo); }
 #leaderTable tbody tr:hover { background: var(--fill-line); }
 #leaderTable tbody tr:last-child td { border-bottom: none; }
@@ -1171,7 +1290,26 @@ td .sub-rank { color: var(--gold); font-size: 11px; margin-left: 4px; }
   .right-tools button { padding: 7px 11px; font-size: 12px; }
 
   /* 龙头梯队：表格 → 两行卡片 */
-  /* 窄屏表头隐藏，用排序条代替点击排序 */
+  /* 窄屏：筛选条 + 排序条各占一行，状态文字单独一行避免挤压 */
+  .leader-filter-bar { gap: 5px; margin-bottom: 6px; }
+  .leader-filter-bar .lfb-label { display: none; }
+  .leader-filter-bar .lfb-status {
+    width: 100%; margin-left: 0; padding-top: 2px;
+    font-size: 10.5px;
+  }
+  /* 市值区间单独占一行，输入框放大到可点 */
+  .lfb-mv {
+    width: 100%; margin-left: 0; padding-left: 0; border-left: none;
+    padding-top: 2px;
+  }
+  .lfb-mv-input { width: 64px; padding: 5px 8px; font-size: 12px; }
+  /* 排除项单独占一行，4 个按钮平分宽度好点按 */
+  .lfb-ex {
+    width: 100%; margin-left: 0; padding-left: 0; border-left: none;
+    padding-top: 2px;
+  }
+  .lfb-ex-chip { flex: 1 1 0; justify-content: center; padding: 6px 6px; }
+  .lfb-chip { padding: 5px 8px; font-size: 11px; }
   .leader-sort-bar {
     display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
     margin: 0 0 4px; padding: 0;
@@ -1212,10 +1350,13 @@ td .sub-rank { color: var(--gold); font-size: 11px; margin-left: 4px; }
   #leaderTable td:nth-child(2) { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; gap: 4px; overflow: hidden; }
   #leaderTable td:nth-child(3) { grid-column: 3; grid-row: 1; font-size: 12px; font-weight: 600; color: var(--gold); }
   #leaderTable td:nth-child(4) { grid-column: 4; grid-row: 1; text-align: right; }
-  #leaderTable td:nth-child(5) { grid-column: 3; grid-row: 2; font-size: 11px; color: var(--text-tertiary); }
-  #leaderTable td:nth-child(6) { grid-column: 4; grid-row: 2; text-align: right; font-size: 11px; color: var(--text-tertiary); }
+  /* 第 2 行：封单（左宽格）/ 市值（连板列）/ 上板（右列） */
+  #leaderTable td:nth-child(5) { grid-column: 2; grid-row: 2; font-size: 11px; color: var(--text-tertiary); white-space: nowrap; }
+  #leaderTable td:nth-child(6) { grid-column: 3; grid-row: 2; font-size: 11px; color: var(--text-tertiary); white-space: nowrap; }
+  #leaderTable td:nth-child(7) { grid-column: 4; grid-row: 2; text-align: right; font-size: 11px; color: var(--text-tertiary); white-space: nowrap; }
   #leaderTable td:nth-child(5)::before { content: "封单 "; opacity: 0.7; }
-  #leaderTable td:nth-child(6)::before { content: "上板 "; opacity: 0.7; }
+  #leaderTable td:nth-child(6)::before { content: "市值 "; opacity: 0.7; }
+  #leaderTable td:nth-child(7)::before { content: "上板 "; opacity: 0.7; }
   .rank-badge { min-width: 40px; font-size: 11px; padding: 2px 8px; }
   .stock-code { font-size: 11.5px; margin-right: 0; }
   .stock-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

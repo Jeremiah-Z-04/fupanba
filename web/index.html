@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="app-version" content="30">
+<meta name="app-version" content="35">
 <meta name="theme-color" content="#0f0f14" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@ window.addEventListener("unhandledrejection", (e) => {
 </script>
 
 <title>复盘吧 · ThemeHunter</title>
-<link rel="stylesheet" href="/static/style.css?v=45">
+<link rel="stylesheet" href="/static/style.css?v=50">
 <script src="/static/anime.min.js"></script>
 </head>
 <body>
@@ -141,12 +141,32 @@ window.addEventListener("unhandledrejection", (e) => {
         <div class="note-history" id="noteHistory" hidden></div>
       </div>
     </div>
+    <div class="leader-filter-bar" id="leaderFilterBar">
+      <span class="lfb-label">筛选</span>
+      <div class="lfb-chips" id="leaderFilterChips"></div>
+      <span class="lfb-mv" title="流通市值区间（亿），可只填一边；和上面的连板筛选叠加生效">
+        <span class="lfb-mv-label">市值</span>
+        <input type="number" id="leaderMvMin" class="lfb-mv-input" placeholder="下限" min="0" step="10">
+        <span class="lfb-mv-tilde">~</span>
+        <input type="number" id="leaderMvMax" class="lfb-mv-input" placeholder="上限" min="0" step="10">
+        <span class="lfb-mv-unit">亿</span>
+      </span>
+      <span class="lfb-ex" id="leaderExcludeChips" title="勾选=从列表里剔除这一类">
+        <button class="lfb-ex-chip" data-ex="st">ST<b>0</b></button>
+        <button class="lfb-ex-chip" data-ex="gem">创业板<b>0</b></button>
+        <button class="lfb-ex-chip" data-ex="star">科创板<b>0</b></button>
+        <button class="lfb-ex-chip" data-ex="bj">北交所<b>0</b></button>
+      </span>
+      <span class="lfb-status" id="leaderFilterStatus"></span>
+      <button class="lfb-dir" id="leaderSortDirBtn" title="切换升序 / 降序" hidden>↑</button>
+    </div>
     <div class="leader-sort-bar" id="leaderSortBar">
       <span class="lsb-label">排序</span>
       <button class="lsb-btn" data-sort="rank">龙序</button>
       <button class="lsb-btn" data-sort="lianban">连板</button>
       <button class="lsb-btn" data-sort="high_pct">涨幅</button>
       <button class="lsb-btn" data-sort="fd_ratio">封单</button>
+      <button class="lsb-btn" data-sort="float_mv">市值</button>
       <button class="lsb-btn sorted" data-sort="zt_time">时间</button>
     </div>
     <table id="leaderTable">
@@ -157,6 +177,7 @@ window.addEventListener("unhandledrejection", (e) => {
           <th data-sort="lianban" title="按连板高度排序">连板</th>
           <th data-sort="high_pct" title="按当日涨幅排序">涨幅</th>
           <th data-sort="fd_ratio" title="按封单占流通市值比例排序">封单占比</th>
+          <th data-sort="float_mv" title="按流通市值排序">市值</th>
           <th data-sort="zt_time" title="按上板时间排序，早的在前">涨停时间</th>
         </tr>
       </thead>
@@ -297,6 +318,6 @@ window.addEventListener("unhandledrejection", (e) => {
   </div>
 </div>
 
-<script src="/static/app.js?v=45"></script>
+<script src="/static/app.js?v=50"></script>
 </body>
 </html>

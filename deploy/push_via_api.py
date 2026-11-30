@@ -1,15 +1,17 @@
 # -*- coding: utf-8 -*-
-"""用 GitHub REST API 把 docs/ 一次性推上去。
+"""用 GitHub REST API 把 docs/ 推上去（增量，只传变化的文件）。
 
 为什么要绕开 git push：本机网络里 github.com 的 443 被墙/被代理拦截，
 但 api.github.com 是通的。凭据复用 Windows 凭据管理器里的 GitHub 记录。
 
-走 git data API（blobs → tree → commit → ref），一次提交推全部文件，
-二进制文件（PNG 图标）也支持。
+走 git data API（blobs → tree → commit → ref），二进制文件（PNG 图标）也支持。
+与远端 HEAD 树比对 blob sha，未变化的文件直接复用、不重传——
+日常增量通常只有几个文件，几秒完成（全量 250 个要 6 分钟，易被打断）。
 """
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import subprocess
 import sys
@@ -82,6 +84,11 @@ def collect() -> list[tuple[str, Path]]:
     return out
 
 
+def git_blob_sha(data: bytes) -> str:
+    """git blob 对象的 sha1，与 GitHub tree 里的 sha 一致。"""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
 def main() -> int:
     global TOKEN
     _, TOKEN = git_credential()
@@ -90,14 +97,12 @@ def main() -> int:
     print(f"已认证：{user.get('login')}")
 
     files = collect()
-    print(f"待推送：{len(files)} 个文件")
-    total = sum(p.stat().st_size for p, _ in ((Path(f[0]), f[1]) for f in files))
-    print(f"合计 {total/1024/1024:.1f} MB")
+    print(f"本地文件：{len(files)} 个")
 
     # 空仓库不能直接建 blob（会报 Git Repository is empty），
     # 先用 contents API 落一个文件建立 main 分支
     try:
-        api("GET", f"/repos/{OWNER}/{REPO}/git/ref/heads/{BRANCH}")
+        base = api("GET", f"/repos/{OWNER}/{REPO}/git/ref/heads/{BRANCH}")
     except RuntimeError:
         print("  仓库还是空的，先落第一个文件建立分支…")
         path, p0 = files.pop(0)
@@ -107,12 +112,32 @@ def main() -> int:
             "branch": BRANCH,
         })
         print(f"  已创建 {path}")
+        base = api("GET", f"/repos/{OWNER}/{REPO}/git/ref/heads/{BRANCH}")
 
-    # 1. 逐个上传 blob（GitHub 的 create blob 只认 base64，不分文本二进制）
+    parent = api("GET", f"/repos/{OWNER}/{REPO}/git/commits/{base['object']['sha']}")
+    remote_tree = api(
+        "GET",
+        f"/repos/{OWNER}/{REPO}/git/trees/{parent['tree']['sha']}?recursive=1")
+    if remote_tree.get("truncated"):
+        print("警告：远端树被截断，将退化为全量上传")
+        remote_shas: dict[str, str] = {}
+    else:
+        remote_shas = {
+            i["path"]: i["sha"]
+            for i in remote_tree.get("tree", [])
+            if i.get("type") == "blob"
+        }
+
+    # 1. 只上传内容变化的 blob（未变化的靠 base_tree 自动继承）
     tree_items = []
-    for i, (path, p) in enumerate(files, 1):
+    uploaded = 0
+    for path, p in files:
+        data = p.read_bytes()
+        sha = git_blob_sha(data)
+        if remote_shas.get(path) == sha:
+            continue
         blob = api("POST", f"/repos/{OWNER}/{REPO}/git/blobs", {
-            "content": base64.b64encode(p.read_bytes()).decode("ascii"),
+            "content": base64.b64encode(data).decode("ascii"),
             "encoding": "base64",
         })
         tree_items.append({
@@ -121,12 +146,25 @@ def main() -> int:
             "type": "blob",
             "sha": blob["sha"],
         })
-        if i % 20 == 0 or i == len(files):
-            print(f"  已上传 {i}/{len(files)}")
+        uploaded += 1
+        if uploaded % 20 == 0:
+            print(f"  已上传 {uploaded} 个变化文件…")
 
-    # 2. 提交到 main
-    base = api("GET", f"/repos/{OWNER}/{REPO}/git/ref/heads/{BRANCH}")
-    parent = api("GET", f"/repos/{OWNER}/{REPO}/git/commits/{base['object']['sha']}")
+    # 2. 本地已删的远端文件也要从树里去掉
+    local_paths = {path for path, _ in files}
+    deleted = 0
+    for rp in remote_shas:
+        if rp not in local_paths:
+            tree_items.append({
+                "path": rp, "mode": "100644", "type": "blob", "sha": None})
+            deleted += 1
+
+    if not tree_items:
+        print(f"远程已是最新（本地 {len(files)} 个文件全部一致），无需提交。")
+        return 0
+    print(f"变化：新增/更新 {uploaded}，删除 {deleted}")
+
+    # 3. 提交到 main
     tree = api("POST", f"/repos/{OWNER}/{REPO}/git/trees",
                {"base_tree": parent["tree"]["sha"], "tree": tree_items})
     commit = api("POST", f"/repos/{OWNER}/{REPO}/git/commits", {
@@ -136,7 +174,7 @@ def main() -> int:
     })
     api("PATCH", f"/repos/{OWNER}/{REPO}/git/refs/heads/{BRANCH}",
         {"sha": commit["sha"]})
-    print(f"\n推送完成：{commit['sha'][:7]}  {len(files)} 个文件")
+    print(f"\n推送完成：{commit['sha'][:7]}  更新 {uploaded + deleted} 个文件")
     print(f"https://github.com/{OWNER}/{REPO}")
     return 0
 

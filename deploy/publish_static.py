@@ -71,8 +71,12 @@ def main() -> int:
     git("add", "docs")
     changed = git("diff", "--cached", "--quiet", check=False)
     if changed.returncode == 0:
-        print("\ndocs/ 没有变化，不用推。")
-        return 0
+        # 本地没新变化也照一推 API：可能上次推送被打断（本地已提交、远程没跟上），
+        # push_via_api 增量比对后若远程确实一致会直接返回，不产生提交。
+        print("\ndocs/ 本地无新变化，检查远程是否同步…")
+        r = subprocess.run(
+            [sys.executable, str(ROOT / "deploy" / "push_via_api.py")], cwd=ROOT)
+        return r.returncode
 
     msg = args.message or f"数据更新 {date.today():%Y-%m-%d}"
     git("commit", "-m", msg)

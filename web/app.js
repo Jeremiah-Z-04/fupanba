@@ -23,6 +23,10 @@ const state = {
   noteAutoOpened: false,  // 只在首次渲染时按「有没有笔记」自动展开一次
   leaderSort: "zt_time",  // 龙头梯队默认按涨停时间（早的在前）；null=龙序(final_rank+分组)
   leaderSortDir: 1,    // 自定义排序方向：1 升序 / -1 降序
+  leaderFilter: null,  // 连板筛选：null=全部 / 1=首板 / 2=2板 / 3=3板 / 4=4板 / 5=5板 …（全部展开，不合并）
+  leaderMvMin: null,   // 流通市值下限（亿），null=不限
+  leaderMvMax: null,   // 流通市值上限（亿），null=不限
+  leaderExclude: { st: false, gem: false, star: false, bj: false },  // 勾选=排除该类
 };
 
 const HOLIDAY_KIND = { weekend: "周末", holiday: "节假日" };
@@ -476,12 +480,17 @@ function selectTheme(theme) {
 
 /* 龙头梯队排序：点表头切换。null=龙序(final_rank + 二级细分分组)；
    其余=自定义排序，平铺展示不再分组。默认方向：连板/涨幅/封单降序，上板时间升序。 */
-const LEADER_SORT_DIR = { lianban: -1, high_pct: -1, fd_ratio: -1, zt_time: 1 };
+const LEADER_SORT_DIR = { lianban: -1, high_pct: -1, fd_ratio: -1, float_mv: 1, zt_time: 1 };
+const LEADER_SORT_LABEL = {
+  rank: "龙序", lianban: "连板", high_pct: "涨幅", fd_ratio: "封单",
+  float_mv: "流通市值", zt_time: "涨停时间",
+};
 
 function leaderSortValue(l, key) {
   if (key === "lianban")  return Number(l.lianban_height) || 0;
   if (key === "high_pct") return Number(l.high_pct) || 0;
   if (key === "fd_ratio") return l.float_mv > 0 ? (Number(l.fengdan_amt) || 0) / l.float_mv : -1;
+  if (key === "float_mv") return Number(l.float_mv) || 0;   // 元，0 视为最小
   if (key === "zt_time")  return l.zt_time || "99:99";   // 没上板时间的排最后
   return Number(l.final_rank) || 0;
 }
@@ -506,6 +515,74 @@ function syncSortHead() {
     if (on && state.leaderSort) el.dataset.dir = state.leaderSortDir > 0 ? "asc" : "desc";
     else el.removeAttribute("data-dir");
   });
+  // 升降序按钮：只有自定义排序（非龙序）才可切换
+  const dirBtn = $("leaderSortDirBtn");
+  if (dirBtn) {
+    dirBtn.hidden = !state.leaderSort;
+    if (state.leaderSort) {
+      dirBtn.textContent = state.leaderSortDir > 0 ? "↑" : "↓";
+      dirBtn.title = state.leaderSortDir > 0 ? "当前升序，点击切降序" : "当前降序，点击切升序";
+    }
+  }
+}
+
+/* 板数取真实值（0=异动/未封板，不参与筛选）：1=首板，2=2板 …，全部展开不合并 */
+function leaderLianban(l) {
+  return Number(l.lianban_height) || 0;
+}
+function mvYi(l) {
+  return l.float_mv > 0 ? l.float_mv / 1e8 : 0;   // 流通市值（亿）
+}
+
+/* 板块归属：按代码前缀。30=创业板 68=科创板 8/4/92=北交所，其余主板 */
+function leaderBoard(l) {
+  const c = String(l.code || "");
+  if (c.startsWith("30")) return "gem";
+  if (c.startsWith("68")) return "star";
+  if (c.startsWith("8") || c.startsWith("4") || c.startsWith("92")) return "bj";
+  return "main";
+}
+/* ST 判定：name 含 ST（*ST/ST），与库内 is_st 一致（实测 21/21 吻合） */
+function leaderIsST(l) {
+  return /ST/i.test(String(l.name || ""));
+}
+
+/* 一行是否通过当前筛选：连板档 + 市值区间 + 排除项，同时生效 */
+function leaderMatch(l) {
+  if (state.leaderFilter !== null && leaderLianban(l) !== state.leaderFilter) return false;
+  const mv = mvYi(l);
+  if (state.leaderMvMin !== null && mv > 0 && mv < state.leaderMvMin) return false;
+  if (state.leaderMvMax !== null && mv > 0 && mv > state.leaderMvMax) return false;
+  const ex = state.leaderExclude || {};
+  if (ex.st && leaderIsST(l)) return false;
+  if (ex.gem && leaderBoard(l) === "gem") return false;
+  if (ex.star && leaderBoard(l) === "star") return false;
+  if (ex.bj && leaderBoard(l) === "bj") return false;
+  return true;
+}
+
+function toggleLeaderExclude(key) {
+  if (!(key in state.leaderExclude)) return;
+  state.leaderExclude[key] = !state.leaderExclude[key];
+  syncExcludeChips();
+  if (state.activeTheme) renderLeaders(state.activeTheme);
+}
+
+function syncExcludeChips() {
+  document.querySelectorAll("#leaderExcludeChips .lfb-ex-chip").forEach((b) => {
+    b.classList.toggle("on", !!state.leaderExclude[b.dataset.ex]);
+  });
+}
+
+function setLeaderFilter(bucket) {
+  state.leaderFilter = bucket === null || bucket === undefined ? null : Number(bucket);
+  if (state.activeTheme) renderLeaders(state.activeTheme);
+}
+
+function setLeaderMv(min, max) {
+  state.leaderMvMin = min === null || min === "" || isNaN(min) ? null : Number(min);
+  state.leaderMvMax = max === null || max === "" || isNaN(max) ? null : Number(max);
+  if (state.activeTheme) renderLeaders(state.activeTheme);
 }
 
 /* 一行梯队（龙序与自定义排序共用） */
@@ -515,6 +592,8 @@ function makeLeaderRow(l) {
   const badgeCls = "rank-badge" + (isLeader ? "" : " dim") + (l.is_override ? " overridden" : "");
   const label = isLeader ? l.leader_label : "#" + l.final_rank;
   const fd = l.float_mv > 0 ? (l.fengdan_amt / l.float_mv * 100).toFixed(2) + "%" : "-";
+  const mv = mvYi(l);
+  const mvTxt = mv > 0 ? (mv >= 100 ? mv.toFixed(0) : mv.toFixed(1)) + "亿" : "-";
   const pct = Number(l.high_pct) || 0;
   const extra = (l._extras || []).slice(0, 3)
     .map((s) => `<span class="sub-extra">${esc(s)}</span>`).join("");
@@ -524,10 +603,81 @@ function makeLeaderRow(l) {
     <td><span class="stock-code">${l.code}</span><span class="stock-name">${l.name}</span>${extra}</td>
     <td>${l.lianban_height ? l.lianban_height + "板" : "-"}</td>
     <td class="pct">${pct ? pct.toFixed(2) + "%" : "-"}</td>
-    <td>${fd}</td><td>${l.zt_time || "-"}</td>`;
+    <td>${fd}</td><td class="mv">${mvTxt}</td><td>${l.zt_time || "-"}</td>`;
   bindRowCard(tr, l.code);
   tr.addEventListener("click", () => selectStockForNote(l.code, l.name));
   return tr;
+}
+
+/* 渲染筛选 chips + 市值区间 + 当前状态；切换条件后即时重渲染列表 */
+function renderLeaderFilter(rows) {
+  const box = $("leaderFilterChips");
+  const status = $("leaderFilterStatus");
+  if (!box) return;
+  // 统计各连板档数量（只用真实板数，异动 0 不建档）
+  const cnt = {};
+  let maxH = 0;
+  rows.forEach((l) => {
+    const h = leaderLianban(l);
+    if (h > 0) { cnt[h] = (cnt[h] || 0) + 1; if (h > maxH) maxH = h; }
+  });
+  // 板数全部展开：首板、2板、3板、4板、5板…（有几板列几板，不合并 4板+）
+  const defs = [{ k: null, label: "全部", n: rows.length }];
+  for (let h = 1; h <= maxH; h++) {
+    if (cnt[h]) defs.push({ k: h, label: h === 1 ? "首板" : h + "板", n: cnt[h] });
+  }
+  // 当前连板档已无数据（换题材后）→ 回到全部
+  if (state.leaderFilter !== null && !cnt[state.leaderFilter]) state.leaderFilter = null;
+
+  box.innerHTML = defs.map((d) => {
+    const on = (state.leaderFilter === null ? d.k === null : state.leaderFilter === d.k);
+    return `<button class="lfb-chip${on ? " on" : ""}" data-bucket="${d.k === null ? "" : d.k}"
+      title="只看${d.label}（${d.n} 只）">${d.label}<b>${d.n}</b></button>`;
+  }).join("");
+
+  // 市值区间输入框回填（只在值变化时写，避免打断输入）
+  const mvMin = $("leaderMvMin");
+  const mvMax = $("leaderMvMax");
+  if (mvMin && document.activeElement !== mvMin && mvMin.value !== (state.leaderMvMin ?? "").toString()) {
+    mvMin.value = state.leaderMvMin ?? "";
+  }
+  if (mvMax && document.activeElement !== mvMax && mvMax.value !== (state.leaderMvMax ?? "").toString()) {
+    mvMax.value = state.leaderMvMax ?? "";
+  }
+
+  // 排除项（ST/创业板/科创板/北交所）显示各自数量，方便判断要不要剔
+  const exCnt = { st: 0, gem: 0, star: 0, bj: 0 };
+  rows.forEach((l) => {
+    if (leaderIsST(l)) exCnt.st++;
+    const b = leaderBoard(l);
+    if (b !== "main") exCnt[b]++;
+  });
+  document.querySelectorAll("#leaderExcludeChips .lfb-ex-chip").forEach((b) => {
+    const k = b.dataset.ex;
+    const n = exCnt[k] || 0;
+    b.classList.toggle("on", !!state.leaderExclude[k]);
+    b.classList.toggle("empty", n === 0);
+    const badge = b.querySelector("b");
+    if (badge) badge.textContent = n;
+  });
+
+  // 状态文字：连板 + 市值 + 排除项 + 排序方向 + 结果数
+  const shown = rows.filter(leaderMatch).length;
+  const fLabel = state.leaderFilter === null ? "全部"
+    : (state.leaderFilter === 1 ? "首板" : state.leaderFilter + "板");
+  const mvTxt = (state.leaderMvMin !== null || state.leaderMvMax !== null)
+    ? ` · 市值 ${state.leaderMvMin ?? 0}~${state.leaderMvMax ?? "∞"}亿`
+    : "";
+  const exNames = { st: "ST", gem: "创业板", star: "科创板", bj: "北交所" };
+  const exTxt = Object.keys(exNames).filter((k) => state.leaderExclude[k])
+    .map((k) => exNames[k]).join("/");
+  const exLabel = exTxt ? ` · 排除 ${exTxt}` : "";
+  const sLabel = LEADER_SORT_LABEL[state.leaderSort || "rank"] || "龙序";
+  const dirLabel = state.leaderSort ? (state.leaderSortDir > 0 ? "升序" : "降序") : "";
+  if (status) {
+    status.innerHTML = `筛选 <b>${fLabel}</b>${mvTxt}${exLabel} · 排序 <b>${sLabel}</b>` +
+      (dirLabel ? ` <b>${dirLabel}</b>` : "") + ` · <em>${shown}</em> 只`;
+  }
 }
 
 function renderLeaders(theme) {
@@ -540,7 +690,9 @@ function renderLeaders(theme) {
   $("leaderTitle").innerHTML = `龙头梯队 · ${theme} <span class="hint">${countHint}可调序/移出</span>`;
   const tbody = $("leaderTable").querySelector("tbody");
   tbody.innerHTML = "";
-  const rows = state.leaders.filter((l) => l.theme_name === theme);
+  const allRows = state.leaders.filter((l) => l.theme_name === theme);
+  renderLeaderFilter(allRows);        // 用全量算档位数，再按筛选渲染
+  const rows = allRows.filter(leaderMatch);
   // 预计算细分标签。支持三层「饮料酒水/矿泉水」→ 分组「饮料酒水」，名后显示「矿泉水」；
   // 两层（「CRO」）行为不变：第一个作分组，其余作标签。
   rows.forEach((l) => {
@@ -554,6 +706,15 @@ function renderLeaders(theme) {
     l._extras = extras;
   });
   const sortKey = state.leaderSort;
+
+  if (rows.length === 0) {
+    const tr = document.createElement("tr");
+    tr.className = "leader-empty";
+    tr.innerHTML = `<td colspan="7">该筛选下没有股票</td>`;
+    tbody.appendChild(tr);
+    syncSortHead();
+    return;
+  }
 
   if (!sortKey) {
     // 龙序：final_rank 升序，按二级细分分组
@@ -573,7 +734,7 @@ function renderLeaders(theme) {
       if (tag && multi) {
         const head = document.createElement("tr");
         head.className = "sub-head";
-        head.innerHTML = `<td colspan="6"><span class="sub-title">${esc(tag)}</span>` +
+        head.innerHTML = `<td colspan="7"><span class="sub-title">${esc(tag)}</span>` +
           `<span class="sub-count">${list.length}</span></td>`;
         tbody.appendChild(head);
       }
@@ -2461,7 +2622,7 @@ try {
   input.addEventListener("blur", () => { flushNote(); });
 } catch (e) { console.error("绑定笔记失败", e); }
 
-/* ---------- 龙头梯队排序：桌面表头 + 移动端排序条 ---------- */
+/* ---------- 龙头梯队排序 + 连板筛选 ---------- */
 try {
   $("leaderTable").querySelector("thead").addEventListener("click", (e) => {
     const th = e.target.closest("th[data-sort]");
@@ -2472,6 +2633,43 @@ try {
     const b = e.target.closest("[data-sort]");
     if (b) setLeaderSort(b.dataset.sort);
   });
+  // 连板筛选 chips：点已有档位切换，「全部」清空
+  $("leaderFilterChips").addEventListener("click", (e) => {
+    const b = e.target.closest(".lfb-chip");
+    if (!b) return;
+    const v = b.dataset.bucket;
+    setLeaderFilter(v === "" ? null : Number(v));
+  });
+  // 升降序切换
+  $("leaderSortDirBtn").addEventListener("click", () => {
+    if (!state.leaderSort) return;
+    state.leaderSortDir = -state.leaderSortDir;
+    syncSortHead();
+    if (state.activeTheme) renderLeaders(state.activeTheme);
+  });
+  // 市值区间：输入即生效（防抖 250ms，避免每敲一个数字就重渲染）
+  let mvTimer = null;
+  const applyMv = () => {
+    const mn = $("leaderMvMin").value.trim();
+    const mx = $("leaderMvMax").value.trim();
+    setLeaderMv(mn === "" ? null : Number(mn), mx === "" ? null : Number(mx));
+  };
+  ["leaderMvMin", "leaderMvMax"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", () => {
+      if (mvTimer) clearTimeout(mvTimer);
+      mvTimer = setTimeout(applyMv, 250);
+    });
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); el.blur(); } });
+    el.addEventListener("blur", () => { if (mvTimer) clearTimeout(mvTimer); applyMv(); });
+  });
+  // 排除项：ST / 创业板 / 科创板 / 北交所
+  $("leaderExcludeChips").addEventListener("click", (e) => {
+    const b = e.target.closest(".lfb-ex-chip");
+    if (b) toggleLeaderExclude(b.dataset.ex);
+  });
+  syncExcludeChips();
   syncSortHead();   // 初始高亮「龙序」
 } catch (e) { console.error("绑定龙头排序失败", e); }
 
