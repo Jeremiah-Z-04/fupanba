@@ -16,6 +16,7 @@ import json
 import subprocess
 import sys
 import urllib.request
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -168,7 +169,7 @@ def main() -> int:
     tree = api("POST", f"/repos/{OWNER}/{REPO}/git/trees",
                {"base_tree": parent["tree"]["sha"], "tree": tree_items})
     commit = api("POST", f"/repos/{OWNER}/{REPO}/git/commits", {
-        "message": "导入复盘吧（含静态站 + 框架同步）",
+        "message": f"数据更新 {date.today():%Y-%m-%d}（含静态站 + 框架同步）",
         "tree": tree["sha"],
         "parents": [parent["sha"]],
     })
