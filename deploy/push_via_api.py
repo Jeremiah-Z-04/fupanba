@@ -73,11 +73,14 @@ def collect() -> list[tuple[str, Path]]:
         for p in sorted(base.rglob("*")):
             if not p.is_file() or p.suffix in skip_suffix:
                 continue
-            if any(part in skip_dir or part.startswith("_") for part in p.relative_to(base).parts):
+            # "__init__.py"/"__main__.py" 是包标识，不能当临时文件跳过
+            if any(part in skip_dir or (part.startswith("_") and not part.startswith("__"))
+                   for part in p.relative_to(base).parts):
                 continue
             out.append((str(p.relative_to(ROOT)).replace("\\", "/"), p))
     for name in ("main.py", "start.py", "requirements.txt", "requirements-server.txt",
-                 "build_exe.spec", "build_release.py", ".gitignore", "daily_publish.bat",
+                 "build_exe.spec", "build_release.py", "build_kpl_framework.py",
+                 "publish_update.py", "DESIGN_SYSTEM.md", ".gitignore", "daily_publish.bat",
                  "start_lan.bat", "start.bat"):
         p = ROOT / name
         if p.is_file():
