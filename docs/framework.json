@@ -1,6 +1,6 @@
 {
- "version": "a4ef2f637047",
- "count": 860,
+ "version": "46f75620a446",
+ "count": 863,
  "families": {
   "“羊”字辈": [
    "阳字辈",
@@ -6195,6 +6195,30 @@
    "enabled": 1,
    "note": "",
    "sort_order": 152
+  },
+  {
+   "theme": "量子科技",
+   "sub": "量子测量",
+   "source": "manual",
+   "enabled": 1,
+   "note": "",
+   "sort_order": 0
+  },
+  {
+   "theme": "量子科技",
+   "sub": "量子计算",
+   "source": "manual",
+   "enabled": 1,
+   "note": "",
+   "sort_order": 0
+  },
+  {
+   "theme": "量子科技",
+   "sub": "量子通信",
+   "source": "manual",
+   "enabled": 1,
+   "note": "",
+   "sort_order": 0
   },
   {
    "theme": "金刚石概念",
