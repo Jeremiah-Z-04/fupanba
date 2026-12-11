@@ -207,8 +207,8 @@ class ReasonClusterer(Clusterer):
 
         # 开盘啦题材层级表（细分词 -> 一级题材），把市场口语词归到官方大板块
         self.use_kpl = bool(cfg.get("clustering.use_kpl_framework", False))
-        self._kpl_exact: dict[str, str] = {}        # 词 -> 一级题材
-        self._kpl_include: list[tuple[str, str]] = []  # [(匹配词, 一级题材)] 长词在前
+        self._kpl_exact: dict[str, list[tuple[str, str]]] = {}   # 词 -> [(一级题材, 二级细分)]，支持一词多题材
+        self._kpl_include: list[tuple[str, list[tuple[str, str]]]] = []  # [(匹配词, 归属列表)] 长词在前
         self._kpl_themes: dict[str, list[str]] = {}    # 一级题材 -> 细分词
         if self.use_kpl:
             self._load_kpl(cfg)
@@ -242,26 +242,38 @@ class ReasonClusterer(Clusterer):
             two_char_ok |= {w for w in manual if len(w) == 2}
         except Exception:
             pass
-        include: dict[str, tuple[str, str]] = {}
+        include: dict[str, list[tuple[str, str]]] = {}
+
+        def reg_exact(word: str, pair: tuple[str, str]) -> None:
+            """同一个词可以挂多个题材（如「抗量子密码」同时归数字经济和量子科技）。"""
+            bucket = self._kpl_exact.setdefault(word, [])
+            if pair not in bucket:
+                bucket.append(pair)
+
+        def reg_include(word: str, pair: tuple[str, str]) -> None:
+            bucket = include.setdefault(word, [])
+            if pair not in bucket:
+                bucket.append(pair)
+
         for theme, subs in self._kpl_themes.items():
             # 题材名本身：命中后只归一级，二级留空
-            self._kpl_exact.setdefault(theme, (theme, ""))
+            reg_exact(theme, (theme, ""))
             bare_theme = _THEME_SUFFIX_RE.sub("", theme) or theme
             if bare_theme != theme:
-                self._kpl_exact.setdefault(bare_theme, (theme, ""))
+                reg_exact(bare_theme, (theme, ""))
             for cand in {theme, bare_theme}:
                 if len(cand) >= 3 or cand in two_char_ok:
-                    include.setdefault(cand, (theme, ""))
+                    reg_include(cand, (theme, ""))
             # 细分词：命中后二级标出标准细分名（原因里写「冰雪旅游保障」，
             # 命中锚点「冰雪」，二级仍显示框架里的标准词「冰雪产业」）
             for sub in subs:
-                self._kpl_exact.setdefault(sub, (theme, sub))
+                reg_exact(sub, (theme, sub))
                 bare_sub = _THEME_SUFFIX_RE.sub("", sub) or sub
                 if bare_sub != sub:
-                    self._kpl_exact.setdefault(bare_sub, (theme, sub))
+                    reg_exact(bare_sub, (theme, sub))
                 for cand in {sub, bare_sub}:
                     if len(cand) >= 3 or cand in two_char_ok:
-                        include.setdefault(cand, (theme, sub))
+                        reg_include(cand, (theme, sub))
         # 长词优先：命中「半导体设备」比命中「半导体」更具体
         self._kpl_include = sorted(include.items(), key=lambda kv: -len(kv[0]))
         log.info("题材框架已加载: %d 个一级题材, %d 个锚点词（含细分归属）",
@@ -578,7 +590,8 @@ class ReasonClusterer(Clusterer):
         优先级：
           1. 用户手工配的 theme_families —— 命中即单归属，二级留空
           2. 业绩类语义归一：报告期 + 增长语义 -> 「X季报增长」，二级留空
-          3. 开盘啦层级表：精确命中 → 只归该题材；否则返回全部包含命中
+          3. 开盘啦层级表：精确命中 → 返回该词挂靠的**所有**题材（支持一词多题材）；
+             否则返回全部包含命中
              （「冰雪旅游保障」→ [(旅游,''), (体育产业,'冰雪产业')]）
           4. 都没命中 → 保留原词独立成题材，二级留空
         """
@@ -593,13 +606,15 @@ class ReasonClusterer(Clusterer):
             return [(perf, "")]
         if not self.use_kpl:
             return [(word, "")]
-        hit = self._kpl_exact.get(word)
-        if hit:
-            return [hit]
+        hits = self._kpl_exact.get(word)
+        if hits:
+            return list(hits)
         out: list[tuple[str, str]] = []
-        for cand, pair in self._kpl_include:
-            if cand in word and pair not in out:
-                out.append(pair)
+        for cand, pairs in self._kpl_include:
+            if cand in word:
+                for pair in pairs:
+                    if pair not in out:
+                        out.append(pair)
         return out or [(word, "")]
 
     def _concept_subject(self, concept: str) -> tuple[str, str] | None:
@@ -611,9 +626,9 @@ class ReasonClusterer(Clusterer):
         if not self.use_kpl or not concept:
             return None
         for key in (concept, _THEME_SUFFIX_RE.sub("", concept) or concept):
-            hit = self._kpl_exact.get(key)
-            if hit and hit[1]:      # sub 非空 = 命中的是细分词
-                return hit
+            for pair in (self._kpl_exact.get(key) or []):
+                if pair[1]:      # sub 非空 = 命中的是细分词
+                    return pair
         return None
 
     def _concept_theme(self, concept: str) -> str | None:

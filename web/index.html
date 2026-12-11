@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="app-version" content="35">
+<meta name="app-version" content="43">
 <meta name="theme-color" content="#0f0f14" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
 <meta name="mobile-web-app-capable" content="yes">
@@ -11,6 +11,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="复盘吧">
 <link rel="manifest" href="/static/manifest.json">
+<link rel="icon" href="/static/favicon.ico">
 <link rel="apple-touch-icon" href="/static/icon-192.png">
 <script>
 window.__err = "";
@@ -26,7 +27,7 @@ window.addEventListener("unhandledrejection", (e) => {
 </script>
 
 <title>复盘吧 · ThemeHunter</title>
-<link rel="stylesheet" href="/static/style.css?v=50">
+<link rel="stylesheet" href="/static/style.css?v=58">
 <script src="/static/anime.min.js"></script>
 </head>
 <body>
@@ -70,6 +71,8 @@ window.addEventListener("unhandledrejection", (e) => {
       <button class="seg-btn on" data-view="zt" title="涨停股按题材归类的板块排行">涨停题材</button>
       <button class="seg-btn" data-view="burst" title="当日成交量达到前5日最低量 2/3 倍的股票，按题材归类">爆量题材</button>
       <button class="seg-btn" data-view="dragon" title="近30个交易日内出现过「涨停且成交量≥前5日最高量2倍」的股票池（流通市值30-100亿，剔除创/科/ST、连板兑现、破信号低点）">爆量龙</button>
+      <button class="seg-btn" data-view="overnight" title="全市场集合竞价买方未匹配量（隔夜封单）Top50，支持按金额/占流通市值排序">隔夜单</button>
+      <button class="seg-btn" data-view="limitdown" title="连续跌停 ≥2 的领跌品种；出现 ≥3 连跌停提示情绪冰点">领跌</button>
     </div>
     <div class="seg seg-mult" id="burstMult" hidden>
       <button class="seg-btn on" data-mult="2">≥2倍</button>
@@ -77,6 +80,8 @@ window.addEventListener("unhandledrejection", (e) => {
     </div>
     <div class="bd-hint" id="burstHint" hidden></div>
     <div class="bd-hint" id="dragonHint" hidden></div>
+    <div class="bd-hint" id="overnightHint" hidden></div>
+    <div class="bd-hint" id="limitdownHint" hidden></div>
 
     <div class="breadth" id="breadth">
       <div class="bd-card" id="bdUpCard">
@@ -201,6 +206,36 @@ window.addEventListener("unhandledrejection", (e) => {
       </thead>
       <tbody></tbody>
     </table>
+    <div class="leader-filter-bar" id="overnightFilterBar" hidden>
+      <span class="lfb-label">门槛</span>
+      <div class="lfb-chips" id="overnightFilterChips"></div>
+      <span class="lfb-status" id="overnightFilterStatus"></span>
+    </div>
+    <table id="overnightTable" hidden>
+      <thead>
+        <tr>
+          <th>#</th><th>股票</th><th>竞价涨幅</th><th>隔夜单</th>
+          <th>占流通市值</th><th>流通市值</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div class="leader-filter-bar" id="limitdownFilterBar" hidden>
+      <span class="lfb-label">筛选</span>
+      <div class="lfb-chips" id="limitdownFilterChips">
+        <button class="lfb-chip" data-ex="1">排除 ST</button>
+      </div>
+      <span class="lfb-status" id="limitdownFilterStatus"></span>
+    </div>
+    <table id="limitdownTable" hidden>
+      <thead>
+        <tr>
+          <th>连跌停</th><th>股票</th><th>今日跌幅</th>
+          <th>首封</th><th>末封</th><th>换手</th><th>起始日</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
   </section>
 </main>
 
@@ -318,6 +353,6 @@ window.addEventListener("unhandledrejection", (e) => {
   </div>
 </div>
 
-<script src="/static/app.js?v=50"></script>
+<script src="/static/app.js?v=58"></script>
 </body>
 </html>

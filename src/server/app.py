@@ -13,6 +13,7 @@ from datetime import date
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -170,6 +171,9 @@ def create_app() -> FastAPI:
     notes = NoteRepo(pipe.db)
     cal = get_calendar(cfg.data_dir)
     app = FastAPI(title="ThemeHunter", version="0.1.0")
+    # 隔夜单等接口一次返回上千条，JSON 原始体积可达 1MB+；压缩后约 1/10，
+    # 手机上走局域网明显更快。minimum_size 设小一点，头部也能一起压。
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
 
     # 静态资源禁缓存：版本号只写在 HTML 里，浏览器一旦缓存旧 app.js 就会与
     # 新 HTML 错配（取不到节点 -> 抛错 -> 后面的按钮绑定全部失效）
@@ -710,6 +714,35 @@ def create_app() -> FastAPI:
     @app.get("/api/pool")
     def api_pool(date: str | None = None, sealed: bool = True):
         return pipe.repo.load_zt_pool(_d(date), sealed=sealed)
+
+    # ---------------- 隔夜单（全市场集合竞价未匹配买量） ----------------
+    @app.get("/api/overnight/orders")
+    def api_overnight_orders(limit: int = 0, stage: str | None = None,
+                             force: bool = False):
+        """全市场隔夜单。
+
+        隔夜单 = 集合竞价买方未匹配量 × 100 × 竞价价（≈ 竞价封单）。
+        同时给「按金额」和「按占流通市值比」两套完整排序。
+        limit=0（默认）= 不限条数，由前端按门槛过滤；>0 才截断。
+        stage: live（09:15-09:25）/ final（09:25 后）；不传则按当前时间自动选。
+        """
+        from src.core.overnight_orders import scan
+        try:
+            n = int(limit or 0)
+        except (TypeError, ValueError):
+            n = 0
+        n = max(0, min(n, 5000))
+        return scan(limit=n, stage=stage, force=bool(force))
+
+    # ---------------- 领跌品种 / 情绪冰点（连续跌停） ----------------
+    @app.get("/api/limitdown")
+    def api_limitdown(date: str | None = None):
+        """连跌停 ≥2 的领跌品种；出现 ≥3 连跌停则标记情绪冰点。
+
+        跌停池按日落库（limit_down_pool），连跌停按交易日连续命中计算。
+        """
+        from src.core.limit_down import analyze
+        return analyze(pipe.db, _d(date))
 
     # ---------------- 个股查询（验证归类是否准确） ----------------
     @app.get("/api/theme/candidates")

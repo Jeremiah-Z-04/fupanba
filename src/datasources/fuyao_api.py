@@ -104,7 +104,7 @@ _CACHE_LOCK = threading.Lock()
 _TTL = {
     "pool": 60, "snapshot": 30, "market_all": 25,
     "calendar": 43200, "catalog": 43200, "ladder": 300, "kline": 600,
-    "anomaly": 120,
+    "anomaly": 120, "auction": 8,
 }
 
 
@@ -539,6 +539,42 @@ def to_thscode(code):
     if c.startswith(("43", "83", "87", "88", "92")):
         return c + ".BJ"
     return c + ".SZ"
+
+
+# ---------------------------------------------------------------- 集合竞价（隔夜单）
+
+def auction_snapshot(thscodes, stage="final", force=False):
+    """集合竞价快照。单次最多 100 个 thscode，服务端按请求顺序去重返回。
+
+    stage: live（09:15-09:25 实时虚拟撮合）/ final（09:25 后终态）。
+    返回 data（含 item[]），失败 None。
+    关键字段（实测）：
+      auction_price 竞价价格 / auction_pct 竞价涨跌幅(%) /
+      auction_volume 竞价成交量(**手**) / auction_amount 竞价成交额(元) /
+      auction_unmatched 竞价未匹配量(**手**，正=买方剩余，负=卖方剩余) /
+      auction_volume_ratio 竞价量比 / float_market_cap 流通市值(元)
+    """
+    codes = [c for c in (thscodes or []) if c]
+    if not codes:
+        return None
+    return _request(
+        "/api/a-share/auction/snapshot",
+        {"thscodes": ",".join(codes[:100]), "stage": stage},
+        timeout=15, ttl_group="auction", force=force,
+    )
+
+
+def all_a_share_codes(force=False):
+    """全市场 A 股 thscode 列表（带交易所后缀；复用全市场快照的 key，约 5600 只）。"""
+    snap = all_a_share_snapshot(force=force)
+    if not snap:
+        return []
+    out = []
+    for k in snap.keys():
+        ts = to_thscode(k)
+        if ts:
+            out.append(ts)
+    return out
 
 
 # ---------------------------------------------------------------- 探活

@@ -14,6 +14,13 @@ const state = {
   burstTheme: null,
   dragons: null,       // /api/volume/dragons 原始 payload
   dragonDate: null,    // 左栏选中的命中日期（null=全部）
+  overnight: null,     // /api/overnight/orders 原始 payload
+  overnightSort: "amount",  // amount=按隔夜单金额 / ratio=按占流通市值比
+  overnightMinAmt: 1e7,     // 金额门槛（元），0=全部；默认 1000 万
+  overnightMinRatio: 0.1,   // 占比门槛（%），0=全部；默认 0.1%
+  limitdown: null,          // /api/limitdown 原始 payload
+  ldDays: null,             // 左栏选中的连跌停档（null=全部）
+  ldExcludeST: false,       // 排除 ST（ST 连跌停常把冰点误触）
   notes: null,         // {date, day, themes:{}, stocks:{}, count}
   noteScope: "day",    // day | theme | stock
   noteKey: "",         // 当前 scope 对应的题材名 / 股票代码
@@ -189,6 +196,14 @@ async function loadResults() {
   renderNoteBar();
 
   loadBreadth(d);                     // 情绪宽度两个视图共用，放分叉之前
+  if (state.view === "overnight") {   // 隔夜单是当日竞价数据，与历史日期无关
+    await loadOvernight();
+    return;
+  }
+  if (state.view === "limitdown") {   // 领跌按所选交易日算
+    await loadLimitDown(d);
+    return;
+  }
   if (state.view === "burst") {       // 爆量视图只多拉一个接口，不跑涨停那套渲染
     await loadBurst(d);
     return;
@@ -1097,13 +1112,26 @@ async function setView(v) {
   document.querySelectorAll("#viewScope .seg-btn")
     .forEach((b) => b.classList.toggle("on", b.dataset.view === v));
   $("themeHeadLabel").textContent =
-    v === "burst" ? "爆量板块" : v === "dragon" ? "爆量龙 · 按日期" : "题材强度";
+    v === "burst" ? "爆量板块"
+      : v === "dragon" ? "爆量龙 · 按日期"
+      : v === "overnight" ? "隔夜单 · 排序方式"
+      : v === "limitdown" ? "领跌 · 连跌停档"
+      : "题材强度";
   $("burstMult").hidden = v !== "burst";
   $("burstHint").hidden = v !== "burst";
   $("dragonHint").hidden = v !== "dragon";
+  $("overnightHint").hidden = v !== "overnight";
+  $("limitdownHint").hidden = v !== "limitdown";
   $("leaderTable").hidden = v !== "zt";
   $("burstTable").hidden = v !== "burst";
   $("dragonTable").hidden = v !== "dragon";
+  $("overnightTable").hidden = v !== "overnight";
+  $("limitdownTable").hidden = v !== "limitdown";
+  // 梯队的连板筛选/排序条只属于涨停视图，切到其他视图必须一起收起
+  if ($("leaderFilterBar")) $("leaderFilterBar").hidden = v !== "zt";
+  if ($("leaderSortBar")) $("leaderSortBar").hidden = v !== "zt";
+  if ($("overnightFilterBar")) $("overnightFilterBar").hidden = v !== "overnight";
+  if ($("limitdownFilterBar")) $("limitdownFilterBar").hidden = v !== "limitdown";
   const cand = $("btnCandidates");
   if (cand) cand.hidden = v !== "zt";
   hideCard();
@@ -1121,6 +1149,14 @@ async function setView(v) {
     state.activeTheme = null;
     $("leaderTitle").innerHTML = `爆量龙 <span class="hint">← 点击左侧日期查看</span>`;
     if (state.date) await loadDragons(state.date);
+  } else if (v === "overnight") {
+    state.activeTheme = null;
+    $("leaderTitle").innerHTML = `隔夜单 <span class="hint">← 点击左侧排序方式</span>`;
+    await loadOvernight();
+  } else if (v === "limitdown") {
+    state.activeTheme = null;
+    $("leaderTitle").innerHTML = `领跌品种 <span class="hint">← 点击左侧连跌停档</span>`;
+    if (state.date) await loadLimitDown(state.date);
   } else {
     state.burstTheme = null;
     renderThemes();
@@ -1128,6 +1164,299 @@ async function setView(v) {
     if (state.date) loadUnassigned(state.date);
     if (state.themes.length) selectTheme(state.themes[0].theme_name);
   }
+}
+
+/* ---------- 隔夜单（全市场集合竞价买方未匹配量） ---------- */
+async function loadOvernight(force) {
+  const hint = $("overnightHint");
+  if (hint) {
+    hint.hidden = false;
+    hint.classList.remove("warn");
+    hint.textContent = "扫描全市场集合竞价…（约 10-15 秒）";
+  }
+  $("themeList").innerHTML = `<div class="unassigned-empty">扫描中…</div>`;
+  $("themeCount").textContent = "";
+  $("overnightTable").querySelector("tbody").innerHTML = "";
+  let r;
+  try {
+    r = await api(`/api/overnight/orders${force ? "?force=true" : ""}`);
+  } catch (e) {
+    if (hint) hint.textContent = "隔夜单加载失败: " + e.message;
+    $("themeList").innerHTML = `<div class="unassigned-empty">加载失败</div>`;
+    return;
+  }
+  state.overnight = r;
+  if (!r.ready) {
+    $("themeList").innerHTML = `<div class="unassigned-empty">${esc(r.hint || "暂无数据")}</div>`;
+    $("leaderTitle").innerHTML = `隔夜单 <span class="hint">${esc(r.hint || "")}</span>`;
+    if (hint) hint.textContent = r.hint || "";
+    return;
+  }
+  if (hint) {
+    const stageTxt = r.stage === "live" ? "实时竞价（09:15-09:25）" : "竞价终态";
+    hint.textContent = `${r.desc || ""} · 扫描 ${r.total} 只 · ${stageTxt} ${r.updated}` +
+      (r.failed_batches ? ` · ${r.failed_batches} 批失败，榜单可能不全` : "");
+    hint.classList.toggle("warn", !!r.failed_batches);
+  }
+  renderOvernightFilter();
+  renderOvernightList();
+  renderOvernightTable();
+}
+
+/* 当前排序方式下的全量列表 */
+function overnightAll() {
+  const r = state.overnight || {};
+  return (state.overnightSort === "ratio" ? r.by_ratio : r.by_amount) || [];
+}
+
+/* 按门槛过滤后的列表 */
+function overnightRows() {
+  const isRatio = state.overnightSort === "ratio";
+  const min = isRatio ? (state.overnightMinRatio || 0) : (state.overnightMinAmt || 0);
+  if (!min) return overnightAll();
+  return overnightAll().filter((x) => (isRatio ? x.ratio_pct : x.order_amt) >= min);
+}
+
+/* 门槛 chips：金额榜按金额、占比榜按占比，切换排序各自记住门槛 */
+function renderOvernightFilter() {
+  const box = $("overnightFilterChips");
+  const status = $("overnightFilterStatus");
+  if (!box) return;
+  const isRatio = state.overnightSort === "ratio";
+  const cur = isRatio ? state.overnightMinRatio : state.overnightMinAmt;
+  const defs = isRatio
+    ? [{ v: 0, l: "全部" }, { v: 0.05, l: "≥0.05%" }, { v: 0.1, l: "≥0.1%" },
+       { v: 0.3, l: "≥0.3%" }, { v: 0.5, l: "≥0.5%" }]
+    : [{ v: 0, l: "全部" }, { v: 5e6, l: "≥500万" }, { v: 1e7, l: "≥1000万" },
+       { v: 3e7, l: "≥3000万" }, { v: 1e8, l: "≥1亿" }];
+  box.innerHTML = defs.map((d) =>
+    `<button class="lfb-chip${Number(cur) === d.v ? " on" : ""}" data-v="${d.v}">${d.l}</button>`
+  ).join("");
+  if (status) {
+    status.innerHTML = `显示 <em>${overnightRows().length}</em> 只 / ` +
+      `共 ${overnightAll().length} 只有隔夜买单`;
+  }
+}
+
+/* 左栏：两种排序方式（点击切换右表） */
+function renderOvernightList() {
+  const list = $("themeList");
+  list.innerHTML = "";
+  const r = state.overnight || {};
+  const defs = [
+    { k: "amount", label: "按隔夜单金额",
+      tip: "买方未匹配量 × 100 × 竞价价，谁挂的钱最多" },
+    { k: "ratio", label: "按占流通市值",
+      tip: "隔夜单 / 流通市值，小盘股更容易冲榜" },
+  ];
+  $("themeCount").textContent = r.positive
+    ? `${r.positive} 只有隔夜单 · ${r.stage === "live" ? "实时" : "终态"}`
+    : `扫描 ${r.total || 0} 只`;
+  defs.forEach((d) => {
+    const n = (d.k === "ratio" ? r.by_ratio : r.by_amount) || [];
+    const el = document.createElement("div");
+    el.className = "theme-item" + (state.overnightSort === d.k ? " active" : "");
+    el.title = d.tip + "（再点一次刷新）";
+    el.innerHTML = `<span class="t-name">${d.label}
+        <span class="t-count">${n.length} 条</span></span>`;
+    el.onclick = () => {
+      if (state.overnightSort === d.k) { loadOvernight(true); return; }  // 再点=重扫
+      state.overnightSort = d.k;
+      renderOvernightFilter();
+      renderOvernightList();
+      renderOvernightTable();
+      if (isNarrow() && $("overnightTable").querySelector("tbody tr")) {
+        $("overnightTable").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    };
+    list.appendChild(el);
+  });
+  A.stagger(list.querySelectorAll(".theme-item"));
+  requestAnimationFrame(updateScrollHint);
+}
+
+function fmtYi(v) {
+  const n = Number(v) || 0;
+  if (n <= 0) return "-";
+  const yi = n / 1e8;
+  return (yi >= 100 ? yi.toFixed(0) : yi.toFixed(2)) + "亿";
+}
+
+function renderOvernightTable() {
+  const tbody = $("overnightTable").querySelector("tbody");
+  tbody.innerHTML = "";
+  const r = state.overnight || {};
+  const isRatio = state.overnightSort === "ratio";
+  const rows = overnightRows();
+  $("leaderTitle").innerHTML = `隔夜单 · 全市场 ` +
+    `<span class="hint">按${isRatio ? "占流通市值" : "隔夜单金额"}排序 · ${rows.length} 只` +
+    `${r.stage === "live" ? " · 实时" : ""}</span>`;
+  rows.forEach((x, i) => {
+    const tr = document.createElement("tr");
+    tr.title = `未匹配 ${x.unmatched_lots.toLocaleString()} 手 · ` +
+      `竞价成交额 ${fmtYi(x.auction_amount)} · 竞价量比 ${x.volume_ratio}`;
+    tr.innerHTML = `
+      <td class="on-idx">${i + 1}</td>
+      <td><span class="stock-code">${x.code}</span><span class="stock-name">${esc(x.name)}</span></td>
+      <td class="pct">${x.pct >= 0 ? "+" : ""}${x.pct.toFixed(2)}%</td>
+      <td class="on-amt">${fmtYi(x.order_amt)}</td>
+      <td class="on-ratio">${x.ratio_pct.toFixed(2)}%</td>
+      <td>${fmtYi(x.mv)}</td>`;
+    tbody.appendChild(tr);
+    bindRowCard(tr, x.code);
+    tr.addEventListener("click", () => selectStockForNote(x.code, x.name));
+  });
+  A.stagger(tbody.querySelectorAll("tr"));
+}
+
+/* ---------- 领跌品种 / 情绪冰点（连跌停 ≥2 / ≥3） ---------- */
+async function loadLimitDown(d) {
+  const hint = $("limitdownHint");
+  if (hint) {
+    hint.hidden = false;
+    hint.classList.remove("warn");
+    hint.textContent = "计算连跌停…";
+  }
+  $("themeList").innerHTML = `<div class="unassigned-empty">加载中…</div>`;
+  $("themeCount").textContent = "";
+  $("limitdownTable").querySelector("tbody").innerHTML = "";
+  renderLimitDownFilter();          // 先把开关画出来，别等接口
+  let r;
+  try {
+    r = await api(`/api/limitdown?date=${d}`);
+  } catch (e) {
+    if (hint) hint.textContent = "领跌加载失败: " + e.message;
+    $("themeList").innerHTML = `<div class="unassigned-empty">加载失败</div>`;
+    return;
+  }
+  state.limitdown = r;
+  state.ldDays = null;
+  if (!r.ready) {
+    if (hint) hint.textContent = r.hint || "暂无数据";
+    $("themeList").innerHTML = `<div class="unassigned-empty">${esc(r.hint || "暂无数据")}</div>`;
+    return;
+  }
+  if (hint) hint.classList.remove("warn");
+  renderLimitDownFilter();
+  renderLimitDownList();
+  renderLimitDownTable();
+  refreshLimitDownHint();
+}
+
+/* 排除 ST 后的底表（ST 连跌停经常把冰点误触，所以给开关） */
+function ldBase() {
+  const items = (state.limitdown || {}).items || [];
+  if (!state.ldExcludeST) return items;
+  return items.filter((x) => !/ST/i.test(x.name || ""));
+}
+
+/* 冰点：底表里出现 ≥3 连跌停 */
+function ldIce() {
+  const base = ldBase();
+  const maxDays = base.reduce((m, x) => Math.max(m, x.days), 0);
+  const codes = base.filter((x) => x.days >= 3);
+  return { maxDays, codes, triggered: codes.length > 0 };
+}
+
+function refreshLimitDownHint() {
+  const hint = $("limitdownHint");
+  if (!hint) return;
+  const r = state.limitdown || {};
+  const base = ldBase();
+  const ice = ldIce();
+  if (ice.triggered) {
+    hint.classList.add("warn");
+    hint.textContent = `⚠ 情绪冰点：${ice.codes.length} 只 ≥3 连跌停` +
+      `（最长 ${ice.maxDays} 连：${ice.codes.map((x) => x.name).join("、")}）` +
+      (state.ldExcludeST ? " · 已排除 ST" : "");
+  } else {
+    hint.classList.remove("warn");
+    hint.textContent = `今日跌停 ${r.total_down || 0} 只 · 连跌≥2 共 ${base.length} 只 · ` +
+      `最长 ${ice.maxDays} 连（未触发冰点` + (state.ldExcludeST ? "，已排除 ST" : "") + `）`;
+  }
+}
+
+/* 排除 ST 开关 */
+function renderLimitDownFilter() {
+  const box = $("limitdownFilterChips");
+  const status = $("limitdownFilterStatus");
+  if (!box) return;
+  let btn = box.querySelector(".lfb-chip");
+  if (!btn) {                              // 理论上不会发生，兜底重建
+    box.innerHTML = `<button class="lfb-chip" data-ex="1">排除 ST</button>`;
+    btn = box.querySelector(".lfb-chip");
+  }
+  if (btn) btn.classList.toggle("on", !!state.ldExcludeST);
+  if (status) {
+    const r = state.limitdown || {};
+    status.innerHTML = `跌停 <b>${r.total_down || 0}</b> · 连跌≥2 <em>${ldBase().length}</em>`;
+  }
+}
+
+function renderLimitDownList() {
+  const list = $("themeList");
+  list.innerHTML = "";
+  const r = state.limitdown || {};
+  const base = ldBase();
+  const counts = {};
+  base.forEach((x) => { counts[x.days] = (counts[x.days] || 0) + 1; });
+  $("themeCount").textContent =
+    `${r.total_down || 0} 跌停 · ${base.length} 连跌≥2`;
+  const mk = (label, n, days, tip) => {
+    const el = document.createElement("div");
+    el.className = "theme-item" + (state.ldDays === days ? " active" : "");
+    el.title = tip || "";
+    el.innerHTML = `<span class="t-name">${esc(label)}
+        <span class="t-count">${n} 只</span></span>`;
+    el.onclick = () => {
+      state.ldDays = days;
+      renderLimitDownList();
+      renderLimitDownTable();
+      if (isNarrow() && $("limitdownTable").querySelector("tbody tr")) {
+        $("limitdownTable").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    };
+    list.appendChild(el);
+  };
+  mk("全部领跌", base.length, null, "连续跌停 ≥2 的全部个股");
+  Object.keys(counts).sort((a, b) => Number(b) - Number(a)).forEach((k) => {
+    mk(`${k} 连跌停`, counts[k], Number(k),
+      `${k} 连跌停：连续 ${k} 个交易日封死跌停`);
+  });
+  A.stagger(list.querySelectorAll(".theme-item"));
+  requestAnimationFrame(updateScrollHint);
+}
+
+function renderLimitDownTable() {
+  const tbody = $("limitdownTable").querySelector("tbody");
+  tbody.innerHTML = "";
+  const rows = ldBase().filter(
+    (x) => state.ldDays === null || x.days === Number(state.ldDays));
+  $("leaderTitle").innerHTML = `领跌品种 ` +
+    `<span class="hint">连跌停 ≥2${state.ldExcludeST ? " · 已排除 ST" : ""}` +
+    `${state.ldDays ? ` · 只看 ${state.ldDays} 连` : ""} · ${rows.length} 只</span>`;
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    tr.className = "leader-empty";
+    tr.innerHTML = `<td colspan="7">今日没有连跌停 ≥2 的品种</td>`;
+    tbody.appendChild(tr);
+    return;
+  }
+  rows.forEach((x) => {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td class="ld-days">${x.days} 连</td>
+      <td><span class="stock-code">${x.code}</span><span class="stock-name">${esc(x.name)}</span></td>
+      <td class="pct">${x.pct.toFixed(2)}%</td>
+      <td>${x.first_time || "-"}</td>
+      <td>${x.last_time || "-"}</td>
+      <td>${x.turnover_pct.toFixed(2)}%</td>
+      <td>${(x.start_date || "").slice(5)}</td>`;
+    tbody.appendChild(tr);
+    bindRowCard(tr, x.code);
+    tr.addEventListener("click", () => selectStockForNote(x.code, x.name));
+  });
+  A.stagger(tbody.querySelectorAll("tr"));
 }
 
 /* ---------- 复盘笔记（日 / 题材 / 个股三级） ---------- */
@@ -2672,6 +3001,34 @@ try {
   syncExcludeChips();
   syncSortHead();   // 初始高亮「龙序」
 } catch (e) { console.error("绑定龙头排序失败", e); }
+
+/* ---------- 隔夜单门槛切换 ---------- */
+try {
+  const ofc = $("overnightFilterChips");
+  if (ofc) ofc.addEventListener("click", (e) => {
+    const b = e.target.closest(".lfb-chip");
+    if (!b) return;
+    const v = Number(b.dataset.v) || 0;
+    if (state.overnightSort === "ratio") state.overnightMinRatio = v;
+    else state.overnightMinAmt = v;
+    renderOvernightFilter();
+    renderOvernightTable();
+  });
+} catch (e) { console.error("绑定隔夜单门槛失败", e); }
+
+/* ---------- 领跌：排除 ST ---------- */
+try {
+  const ldf = $("limitdownFilterChips");
+  if (ldf) ldf.addEventListener("click", (e) => {
+    if (!e.target.closest(".lfb-chip")) return;
+    state.ldExcludeST = !state.ldExcludeST;
+    state.ldDays = null;                 // 档位可能变化，回到全部
+    renderLimitDownFilter();
+    renderLimitDownList();
+    renderLimitDownTable();
+    refreshLimitDownHint();
+  });
+} catch (e) { console.error("绑定领跌筛选失败", e); }
 
 /* ---------- 题材列表滚动提示 ---------- */
 $("themeList").addEventListener("scroll", updateScrollHint, { passive: true });

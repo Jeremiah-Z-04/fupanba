@@ -1,6 +1,6 @@
 {
- "version": "46f75620a446",
- "count": 863,
+ "version": "0f3e12a1e50f",
+ "count": 877,
  "families": {
   "“羊”字辈": [
    "阳字辈",
@@ -1272,7 +1272,7 @@
    "theme": "免税",
    "sub": "",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 203
   },
@@ -2758,6 +2758,102 @@
   },
   {
    "theme": "大消费",
+   "sub": "休闲装",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "功能糖",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "商业综合体",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "商业零售",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "夹克",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "女装",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "服饰",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "男装",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "硬折扣",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "童装",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "纺织",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
+   "sub": "鞋帽",
+   "source": "manual",
+   "enabled": 1,
+   "note": "原板块合并迁入",
+   "sort_order": 0
+  },
+  {
+   "theme": "大消费",
    "sub": "旅游",
    "source": "manual",
    "enabled": 1,
@@ -3040,7 +3136,7 @@
    "theme": "家电",
    "sub": "",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 23
   },
@@ -3267,6 +3363,14 @@
    "enabled": 1,
    "note": "",
    "sort_order": 238
+  },
+  {
+   "theme": "数字经济",
+   "sub": "抗量子密码",
+   "source": "manual",
+   "enabled": 1,
+   "note": "抗量子密码：与量子科技共同拥有",
+   "sort_order": 0
   },
   {
    "theme": "数字经济",
@@ -3648,7 +3752,7 @@
    "theme": "旅游",
    "sub": "",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 215
   },
@@ -3656,7 +3760,7 @@
    "theme": "旅游",
    "sub": "酒店",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 216
   },
@@ -4008,7 +4112,7 @@
    "theme": "服装家纺",
    "sub": "休闲装",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "服装类补齐 11-02",
    "sort_order": 0
   },
@@ -4016,7 +4120,7 @@
    "theme": "服装家纺",
    "sub": "夹克",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "服装类补齐 11-02",
    "sort_order": 0
   },
@@ -4024,7 +4128,7 @@
    "theme": "服装家纺",
    "sub": "女装",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "服装类补齐 11-02",
    "sort_order": 0
   },
@@ -4032,7 +4136,7 @@
    "theme": "服装家纺",
    "sub": "服饰",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "服装类补齐 11-02",
    "sort_order": 0
   },
@@ -4048,7 +4152,7 @@
    "theme": "服装家纺",
    "sub": "男装",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "服装类补齐 11-02",
    "sort_order": 0
   },
@@ -4056,7 +4160,7 @@
    "theme": "服装家纺",
    "sub": "童装",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "服装类补齐 11-02",
    "sort_order": 0
   },
@@ -4064,7 +4168,7 @@
    "theme": "服装家纺",
    "sub": "纺织",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "服装类补齐 11-02",
    "sort_order": 0
   },
@@ -4072,7 +4176,7 @@
    "theme": "服装家纺",
    "sub": "鞋帽",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "服装类补齐 11-02",
    "sort_order": 0
   },
@@ -4088,7 +4192,7 @@
    "theme": "服装家纺",
    "sub": "",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 199
   },
@@ -6198,6 +6302,14 @@
   },
   {
    "theme": "量子科技",
+   "sub": "抗量子密码",
+   "source": "manual",
+   "enabled": 1,
+   "note": "抗量子密码：与数字经济共同拥有",
+   "sort_order": 0
+  },
+  {
+   "theme": "量子科技",
    "sub": "量子测量",
    "source": "manual",
    "enabled": 1,
@@ -6648,7 +6760,7 @@
    "theme": "零售",
    "sub": "商业综合体",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "3个月批量归类 10-31",
    "sort_order": 0
   },
@@ -6656,7 +6768,7 @@
    "theme": "零售",
    "sub": "商业零售",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "3个月批量归类 10-31",
    "sort_order": 0
   },
@@ -6664,7 +6776,7 @@
    "theme": "零售",
    "sub": "硬折扣",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "3个月批量归类 10-31",
    "sort_order": 0
   },
@@ -6680,7 +6792,7 @@
    "theme": "零售",
    "sub": "",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 227
   },
@@ -6816,7 +6928,7 @@
    "theme": "食品饮料",
    "sub": "功能糖",
    "source": "manual",
-   "enabled": 1,
+   "enabled": 0,
    "note": "3个月批量归类 10-31 补",
    "sort_order": 0
   },
@@ -6864,7 +6976,7 @@
    "theme": "食品饮料",
    "sub": "",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 218
   },
@@ -6872,7 +6984,7 @@
    "theme": "食品饮料",
    "sub": "乳业",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 219
   },
@@ -6880,7 +6992,7 @@
    "theme": "食品饮料",
    "sub": "人造肉",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 219
   },
@@ -6888,7 +7000,7 @@
    "theme": "食品饮料",
    "sub": "代糖概念",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 219
   },
@@ -6896,7 +7008,7 @@
    "theme": "食品饮料",
    "sub": "预制菜",
    "source": "kpl",
-   "enabled": 1,
+   "enabled": 0,
    "note": "",
    "sort_order": 219
   },

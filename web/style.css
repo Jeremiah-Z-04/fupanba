@@ -93,6 +93,9 @@ html, body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+/* 切视图时内容高度差异很大，滚动条一出现就挤掉 15px，整页会左右跳。
+   永久预留滚动条槽位，宽度就稳定了。 */
+html { scrollbar-gutter: stable; }
 
 /* 数字等宽对齐 */
 td {
@@ -518,12 +521,19 @@ select option {
 /* ============ 主布局 ============ */
 main {
   display: grid;
-  grid-template-columns: minmax(340px, 5fr) minmax(420px, 6fr);
+  /* 右栏用 minmax(0, 6fr)：表格再宽也不会反过来挤占左栏，
+     否则切换视图（列数不同）时左栏宽度会左右抽动 */
+  grid-template-columns: minmax(340px, 5fr) minmax(0, 6fr);
   gap: var(--s4);
   padding: var(--s5) var(--s6);
   max-width: 1500px;
   margin: 0 auto;
+  align-items: start;
 }
+section.left,
+section.right { min-width: 0; }
+/* 宽表在右栏内部横向滚动，不撑破布局 */
+section.right { overflow-x: auto; }
 
 /* 情绪宽度三连卡 */
 .breadth {
@@ -582,7 +592,7 @@ h2 .hint, h2 span { color: var(--text-tertiary); font-size: 12px; font-weight: 4
 }
 .scroll-hint.show { display: flex; animation: hintIn 0.25s var(--ease-expo); }
 @keyframes hintIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
-#themeList { max-height: clamp(180px, 32vh, 420px); overflow-y: auto; display: flex; flex-direction: column; gap: 5px; }
+#themeList { max-height: clamp(180px, 32vh, 420px); overflow-y: auto; display: flex; flex-direction: column; gap: 5px; scrollbar-gutter: stable; }
 #themeList::-webkit-scrollbar { width: 6px; }
 #themeList::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 3px; }
 
@@ -717,6 +727,7 @@ h2 .hint, h2 span { color: var(--text-tertiary); font-size: 12px; font-weight: 4
 .leader-filter-bar {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   margin: 0 0 var(--s2); padding: 0;
+  min-width: 0; min-height: 28px;   /* 有无状态文字都占同样高度，切视图不上下跳 */
 }
 .leader-filter-bar .lfb-label {
   font-size: 11px; color: var(--text-tertiary); margin-right: 2px;
@@ -742,6 +753,7 @@ h2 .hint, h2 span { color: var(--text-tertiary); font-size: 12px; font-weight: 4
 .lfb-status {
   margin-left: auto; font-size: 11px; color: var(--text-tertiary);
   white-space: nowrap; font-variant-numeric: tabular-nums;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
 }
 .lfb-status b { color: var(--text-secondary); font-weight: 600; }
 .lfb-status em { color: var(--blue); font-style: normal; font-weight: 600; }
@@ -819,6 +831,47 @@ h2 .hint, h2 span { color: var(--text-tertiary); font-size: 12px; font-weight: 4
   border-bottom: 1px solid var(--fill-line);
 }
 #leaderTable td.mv { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+
+/* 隔夜单表：与龙头表同款外观 */
+#overnightTable { width: 100%; border-collapse: separate; border-spacing: 0; }
+#overnightTable th {
+  text-align: left; padding: 10px 6px; white-space: nowrap;
+  color: var(--text-tertiary); font-size: 12px; font-weight: 500;
+  border-bottom: 1px solid var(--glass-border);
+}
+#overnightTable td {
+  padding: 11px 6px; white-space: nowrap;
+  font-size: 13px; border-bottom: 1px solid var(--fill-line);
+  font-variant-numeric: tabular-nums;
+}
+#overnightTable tbody tr { transition: background 0.15s var(--ease-expo); }
+#overnightTable tbody tr:hover { background: var(--fill-line); }
+#overnightTable tbody tr:last-child td { border-bottom: none; }
+#overnightTable .on-idx { color: var(--text-tertiary); width: 1%; }
+#overnightTable .on-amt { color: var(--up); font-weight: 600; }
+#overnightTable .on-ratio { color: var(--gold); font-weight: 600; }
+#overnightTable .on-lots { color: var(--text-tertiary); }
+
+/* 筛选/排序条带 hidden 时必须真的消失（它们自身是 flex，UA 的 [hidden] 压不住） */
+.leader-filter-bar[hidden], .leader-sort-bar[hidden] { display: none; }
+
+/* 领跌表：与隔夜单同款 */
+#limitdownTable { width: 100%; border-collapse: separate; border-spacing: 0; }
+#limitdownTable th {
+  text-align: left; padding: 10px 6px; white-space: nowrap;
+  color: var(--text-tertiary); font-size: 12px; font-weight: 500;
+  border-bottom: 1px solid var(--glass-border);
+}
+#limitdownTable td {
+  padding: 11px 6px; white-space: nowrap;
+  font-size: 13px; border-bottom: 1px solid var(--fill-line);
+  font-variant-numeric: tabular-nums;
+}
+#limitdownTable tbody tr { transition: background 0.15s var(--ease-expo); }
+#limitdownTable tbody tr:hover { background: var(--fill-line); }
+#limitdownTable tbody tr:last-child td { border-bottom: none; }
+#limitdownTable .ld-days { color: var(--down); font-weight: 700; }
+#limitdownTable .pct { color: var(--down); }
 #leaderTable tbody tr { transition: background 0.15s var(--ease-expo); }
 #leaderTable tbody tr:hover { background: var(--fill-line); }
 #leaderTable tbody tr:last-child td { border-bottom: none; }
@@ -841,6 +894,8 @@ h2 .hint, h2 span { color: var(--text-tertiary); font-size: 12px; font-weight: 4
 #burstTable tbody tr:last-child td { border-bottom: none; }
 
 .left-scope { margin-bottom: var(--s2); }
+/* 5 个视图按钮在窄一点的窗口里换行，绝不撑宽左栏 */
+.left-scope.seg { flex-wrap: wrap; max-width: 100%; }
 .seg-mult { margin-bottom: var(--s2); }
 /* .seg 自带 display:inline-flex，会盖掉 hidden 的 display:none —— 必须显式压回 */
 .seg[hidden] { display: none; }
@@ -1357,6 +1412,48 @@ td .sub-rank { color: var(--gold); font-size: 11px; margin-left: 4px; }
   #leaderTable td:nth-child(5)::before { content: "封单 "; opacity: 0.7; }
   #leaderTable td:nth-child(6)::before { content: "市值 "; opacity: 0.7; }
   #leaderTable td:nth-child(7)::before { content: "上板 "; opacity: 0.7; }
+
+  /* 隔夜单：窄屏卡片（隐藏 竞价成交额/流通市值/未匹配 三列） */
+  #overnightTable { display: block; }
+  #overnightTable thead { display: none; }
+  #overnightTable tbody { display: block; }
+  #overnightTable tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
+    column-gap: 10px; row-gap: 2px; align-items: center;
+    padding: 10px 2px; border-bottom: 1px solid var(--fill-line);
+  }
+  #overnightTable tbody tr:hover { background: transparent; }
+  #overnightTable td { display: block; padding: 0; border: none; white-space: normal; font-size: 13.5px; }
+  #overnightTable td:nth-child(1) { grid-column: 1; grid-row: 1 / span 2; font-size: 12px; color: var(--text-tertiary); }
+  #overnightTable td:nth-child(2) { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; gap: 4px; overflow: hidden; }
+  #overnightTable td:nth-child(3) { grid-column: 3; grid-row: 1; font-size: 12px; text-align: right; }
+  #overnightTable td:nth-child(4) { grid-column: 4; grid-row: 1; text-align: right; }
+  #overnightTable td:nth-child(5) { grid-column: 2; grid-row: 2; font-size: 11px; color: var(--text-tertiary); }
+  #overnightTable td:nth-child(5)::before { content: "占市值 "; opacity: 0.7; }
+  #overnightTable td:nth-child(6),
+  #overnightTable td:nth-child(7),
+  #overnightTable td:nth-child(8) { display: none; }
+
+  /* 领跌：窄屏卡片（隐藏首封/末封时间） */
+  #limitdownTable { display: block; }
+  #limitdownTable thead { display: none; }
+  #limitdownTable tbody { display: block; }
+  #limitdownTable tr {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 10px; row-gap: 2px; align-items: center;
+    padding: 10px 2px; border-bottom: 1px solid var(--fill-line);
+  }
+  #limitdownTable tbody tr:hover { background: transparent; }
+  #limitdownTable td { display: block; padding: 0; border: none; white-space: normal; font-size: 13.5px; }
+  #limitdownTable td:nth-child(1) { grid-column: 1; grid-row: 1 / span 2; font-size: 12px; }
+  #limitdownTable td:nth-child(2) { grid-column: 2; grid-row: 1; display: flex; align-items: baseline; gap: 4px; overflow: hidden; }
+  #limitdownTable td:nth-child(3) { grid-column: 3; grid-row: 1; text-align: right; }
+  #limitdownTable td:nth-child(4),
+  #limitdownTable td:nth-child(5) { display: none; }
+  #limitdownTable td:nth-child(6) { grid-column: 3; grid-row: 2; text-align: right; font-size: 11px; color: var(--text-tertiary); }
+  #limitdownTable td:nth-child(6)::before { content: "换手 "; opacity: 0.7; }
+  #limitdownTable td:nth-child(7) { grid-column: 2; grid-row: 2; font-size: 11px; color: var(--text-tertiary); }
+  #limitdownTable td:nth-child(7)::before { content: "起始 "; opacity: 0.7; }
   .rank-badge { min-width: 40px; font-size: 11px; padding: 2px 8px; }
   .stock-code { font-size: 11.5px; margin-right: 0; }
   .stock-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

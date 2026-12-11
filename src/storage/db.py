@@ -183,6 +183,18 @@ CREATE TABLE IF NOT EXISTS review_note (
     PRIMARY KEY (scope, trade_date, ref_key)
 );
 
+-- 跌停池：按日存，用于算「连续跌停天数」（同花顺跌停池本身不带连板数）。
+CREATE TABLE IF NOT EXISTS limit_down_pool (
+    trade_date   TEXT NOT NULL,
+    code         TEXT NOT NULL,
+    name         TEXT DEFAULT '',
+    pct          REAL DEFAULT 0,
+    first_time   TEXT DEFAULT '',
+    last_time    TEXT DEFAULT '',
+    turnover_pct REAL DEFAULT 0,
+    PRIMARY KEY (trade_date, code)
+);
+
 CREATE INDEX IF NOT EXISTS idx_zt_date ON daily_zt_pool(trade_date);
 CREATE INDEX IF NOT EXISTS idx_leader_date ON leader_result(trade_date);
 CREATE INDEX IF NOT EXISTS idx_override_date ON override_log(trade_date);
@@ -194,6 +206,7 @@ CREATE INDEX IF NOT EXISTS idx_vst_date ON volume_surge_theme(trade_date);
 CREATE INDEX IF NOT EXISTS idx_concept_code ON concept_member(code);
 CREATE INDEX IF NOT EXISTS idx_note_date ON review_note(trade_date);
 CREATE INDEX IF NOT EXISTS idx_note_ref ON review_note(scope, ref_key, trade_date);
+CREATE INDEX IF NOT EXISTS idx_ldp_date ON limit_down_pool(trade_date);
 """
 
 
