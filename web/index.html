@@ -27,7 +27,7 @@ window.addEventListener("unhandledrejection", (e) => {
 </script>
 
 <title>复盘吧 · ThemeHunter</title>
-<link rel="stylesheet" href="/static/style.css?v=58">
+<link rel="stylesheet" href="/static/style.css?v=61">
 <script src="/static/anime.min.js"></script>
 </head>
 <body>
@@ -70,7 +70,7 @@ window.addEventListener("unhandledrejection", (e) => {
     <div class="seg left-scope" id="viewScope">
       <button class="seg-btn on" data-view="zt" title="涨停股按题材归类的板块排行">涨停题材</button>
       <button class="seg-btn" data-view="burst" title="当日成交量达到前5日最低量 2/3 倍的股票，按题材归类">爆量题材</button>
-      <button class="seg-btn" data-view="dragon" title="近30个交易日内出现过「涨停且成交量≥前5日最高量2倍」的股票池（流通市值30-100亿，剔除创/科/ST、连板兑现、破信号低点）">爆量龙</button>
+      <button class="seg-btn" data-view="dragon" title="近30个交易日内：3日内后两日合计量>前两日合计×1.7 且 3日内有涨停（含炸板/竞价），流通市值按前一日大盘成交额分档（30-120亿 / 30-200亿）">爆量龙</button>
       <button class="seg-btn" data-view="overnight" title="全市场集合竞价买方未匹配量（隔夜封单）Top50，支持按金额/占流通市值排序">隔夜单</button>
       <button class="seg-btn" data-view="limitdown" title="连续跌停 ≥2 的领跌品种；出现 ≥3 连跌停提示情绪冰点">领跌</button>
     </div>
@@ -200,8 +200,8 @@ window.addEventListener("unhandledrejection", (e) => {
     <table id="dragonTable" hidden>
       <thead>
         <tr>
-          <th>股票</th><th>符合条件日期</th><th>倍数</th><th>流通市值</th><th>信号低点</th>
-          <th>连板</th><th>涨停时间</th><th>涨停原因</th>
+          <th>股票</th><th>触发日期</th><th>次数</th><th>量比</th><th>流通市值</th>
+          <th>信号低点</th><th>连板</th><th>涨停时间</th><th>涨停原因</th>
         </tr>
       </thead>
       <tbody></tbody>
@@ -353,6 +353,6 @@ window.addEventListener("unhandledrejection", (e) => {
   </div>
 </div>
 
-<script src="/static/app.js?v=58"></script>
+<script src="/static/app.js?v=61"></script>
 </body>
 </html>

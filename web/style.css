@@ -964,6 +964,9 @@ body.burst #isolatedBox { display: none !important; }
 .dragon-mv {
   color: var(--text-secondary); font-variant-numeric: tabular-nums;
 }
+.dragon-count {
+  color: var(--gold); font-weight: 700; font-variant-numeric: tabular-nums;
+}
 
 /* ---------- 复盘笔记（日 / 题材 / 个股三级） ---------- */
 .note-bar {
@@ -1229,8 +1232,12 @@ td .sub-rank { color: var(--gold); font-size: 11px; margin-left: 4px; }
 @media (min-width: 901px) {
   body { display: flex; flex-direction: column; overflow: hidden; }
   header { flex-shrink: 0; }
-  main { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  main { flex: 1 1 auto; min-height: 0; overflow: hidden;
+         /* 单行必须定高（1fr），否则行高跟着表格内容长、section 再 overflow 也滚不动 */
+         grid-template-rows: minmax(0, 1fr); }
   section { min-height: 0; overflow-y: auto; }
+  /* main 是 align-items:start，右栏若不撑满行高，长表格（爆量龙 90+ 行）会被直接裁掉 */
+  section.right { align-self: stretch; }
   section::-webkit-scrollbar { width: 8px; }
   section::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 4px; }
   section::-webkit-scrollbar-track { background: transparent; }
@@ -1459,7 +1466,7 @@ td .sub-rank { color: var(--gold); font-size: 11px; margin-left: 4px; }
   .stock-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   td .sub-rank { font-size: 10px; }
 
-  /* 爆量龙表：卡片分行（股票+倍数 / 日期 / 市值+低点 / 板+时间 / 原因） */
+  /* 爆量龙表：卡片分行（股票+次数 / 触发日期 / 量比+市值 / 低点+连板 / 时间 / 原因） */
   #dragonTable { display: block; }
   #dragonTable thead { display: none; }
   #dragonTable tbody { display: block; }
@@ -1492,7 +1499,11 @@ td .sub-rank { color: var(--gold); font-size: 11px; margin-left: 4px; }
     font-size: 11px; color: var(--text-tertiary);
   }
   #dragonTable td:nth-child(8) {
-    grid-column: 1 / span 2; grid-row: 5; max-width: 100%;
+    grid-column: 1 / span 2; grid-row: 5;
+    font-size: 11px; color: var(--text-tertiary);
+  }
+  #dragonTable td:nth-child(9) {
+    grid-column: 1 / span 2; grid-row: 6; max-width: 100%;
     font-size: 11px; color: var(--text-tertiary);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }

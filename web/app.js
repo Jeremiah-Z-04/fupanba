@@ -1026,7 +1026,7 @@ function renderDragonList() {
   list.innerHTML = "";
   const total = (state.dragons.stocks || []).length;
   $("themeCount").textContent =
-    `${total} 只 · ${dragonDateCounts().length} 个命中日` +
+    `${total} 只 · ${dragonDateCounts().length} 个触发日` +
     (state.dragons.lack && state.dragons.lack.length ? " · 数据不全" : "");
   const mk = (label, count, date, title) => {
     const item = document.createElement("div");
@@ -1061,10 +1061,15 @@ function dragonRows() {
 }
 
 function dragonHitTip(h) {
-  return `${h.date}：量 ${fmtVol(h.volume)} / 前5日最高 ${fmtVol(h.max5_volume)} ` +
-    `= ${h.ratio.toFixed(2)}× · 流通 ${fmtMv(h.mv)} · 低点 ${h.low > 0 ? h.low.toFixed(2) : "-"} · ` +
-    `${h.lianban ? h.lianban + " 连板" : "首板"}` +
-    (h.zt_time ? ` · 上板 ${h.zt_time}` : "") + (h.reason ? ` · ${h.reason}` : "");
+  const band = h.band === "active" ? "30-200亿档" : "30-120亿档";
+  const ztKind = h.zt_sealed
+    ? (h.is_yizi ? "一字/竞价" : "封板")
+    : "炸板";
+  const zt = `${h.zt_date.slice(5)} ${h.zt_time || ""}${" " + ztKind}`;
+  return `${h.date}：后两日 ${fmtVol(h.v2)} + ${fmtVol(h.v3)} = ${fmtVol(h.v2 + h.v3)}，` +
+    `前两日 ${fmtVol(h.v1)} + ${fmtVol(h.v2)} = ${fmtVol(h.v1 + h.v2)}` +
+    ` → ${h.ratio.toFixed(2)}× · 流通 ${fmtMv(h.mv)}（${band}）` +
+    ` · 低点 ${h.low > 0 ? h.low.toFixed(2) : "-"} · 涨停 ${zt.trim()}`;
 }
 
 function renderDragonTable() {
@@ -1077,19 +1082,19 @@ function renderDragonTable() {
   tbody.innerHTML = "";
   rows.forEach((s) => {
     const tr = document.createElement("tr");
-    const tags = (s.is_st ? `<span class="dragon-tag">ST</span>` : "") +
-      (s.is_yizi ? `<span class="dragon-tag">一字</span>` : "");
     const dates = (s.hits || []).map((h) =>
       `<span class="dragon-date${sel && h.date === sel ? " on" : ""}">${h.date.slice(5)}</span>`
     ).join("");
     tr.title = (s.hits || []).map(dragonHitTip).join("\n");
+    const lb = s.lianban > 0 ? (s.lianban === 1 ? "首板" : s.lianban + " 板") : "—";
     tr.innerHTML = `
-      <td><span class="stock-code">${s.code}</span><span class="stock-name">${esc(s.name)}</span>${tags}</td>
+      <td><span class="stock-code">${s.code}</span><span class="stock-name">${esc(s.name)}</span></td>
       <td class="dragon-dates">${dates}</td>
-      <td class="burst-ratio">${s.max_ratio.toFixed(2)}×</td>
-      <td class="dragon-mv" title="命中日流通市值">${fmtMv(s.mv)}</td>
-      <td class="dragon-low" title="爆量涨停日（最近一次 ${s.last_date}）的日内最低价，跌破即破位">${s.sig_low > 0 ? s.sig_low.toFixed(2) : "-"}</td>
-      <td>${s.lianban ? s.lianban + " 板" : "首板"}</td>
+      <td class="dragon-count" title="近30个交易日内触发次数">${s.hit_count}</td>
+      <td class="burst-ratio" title="后两日合计量 / 前两日合计量（最大一次）">${s.max_ratio.toFixed(2)}×</td>
+      <td class="dragon-mv" title="触发日流通市值">${fmtMv(s.mv)}</td>
+      <td class="dragon-low" title="触发日（最近一次 ${s.last_date}）的日内最低价，跌破即破位">${s.sig_low > 0 ? s.sig_low.toFixed(2) : "-"}</td>
+      <td>${lb}</td>
       <td class="burst-date">${s.zt_time || "-"}</td>
       <td class="dragon-reason" title="${esc(s.reason || "")}">${esc(s.reason || "")}</td>`;
     tbody.appendChild(tr);
