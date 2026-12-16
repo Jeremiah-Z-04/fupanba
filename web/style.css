@@ -1236,8 +1236,9 @@ td .sub-rank { color: var(--gold); font-size: 11px; margin-left: 4px; }
          /* 单行必须定高（1fr），否则行高跟着表格内容长、section 再 overflow 也滚不动 */
          grid-template-rows: minmax(0, 1fr); }
   section { min-height: 0; overflow-y: auto; }
-  /* main 是 align-items:start，右栏若不撑满行高，长表格（爆量龙 90+ 行）会被直接裁掉 */
-  section.right { align-self: stretch; }
+  /* main 是 align-items:start：左右两栏都必须撑满行高（=main 高度）才能内部滚动，
+     否则内容一长出 main 就被 overflow:hidden 直接裁掉（左栏长列表、右栏长表格都会中招） */
+  section.left, section.right { align-self: stretch; }
   section::-webkit-scrollbar { width: 8px; }
   section::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 4px; }
   section::-webkit-scrollbar-track { background: transparent; }

@@ -5,7 +5,7 @@
   1. 触发 = 后两日合计量 > 前两日合计 × 1.7（等于 1.7 不算），触发日 = 第三天
   2. 3 日内要有涨停：封板、炸板都算（集合竞价/一字板在封板里，接口层已含）
   3. 涨停不在 3 日窗口内不算
-  4. 流通市值分档：触发日前一日大盘成交额 <1.4万亿 → 30-120 亿；≥1.4万亿 → 30-200 亿
+  4. 流通市值分档：触发日当天大盘成交额 <1.4万亿 → 30-120 亿；≥1.4万亿 → 30-200 亿（12-16 改为当天）
   5. 创业板/科创板/ST 剔除
   6. 触发次数排序（次数多在前），多触发日期降序列出
   7. 连板兑现 / 破信号低点 剔除
@@ -159,11 +159,11 @@ class DragonPayloadTest(unittest.TestCase):
         self.assertNotIn("600008", codes)   # 210 亿 > 120 亿
 
     def test_mv_band_active(self):
-        """前一日全市场成交额 ≥1.4 万亿（放量档）：130 亿可以进，210 亿仍出局。"""
+        """触发日当天全市场成交额 ≥1.4 万亿（放量档）：130 亿可以进，210 亿仍出局。"""
         self.db.execute(
             "INSERT OR REPLACE INTO daily_volume "
             "(trade_date, code, volume, amount, close, prev_close, low, source) "
-            "VALUES ('2026-10-29','999999',1000000,1.5e12,10,10,5,'kline')")
+            "VALUES ('2026-10-30','999999',1000000,1.5e12,10,10,5,'kline')")
         p = self._payload()
         codes = {s["code"] for s in p["stocks"]}
         self.assertIn("600007", codes)      # 130 亿 ≤ 200 亿（放量档）

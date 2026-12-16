@@ -296,7 +296,7 @@ volume:
   backfill_qps: 12            # 全局请求速率上限，撞 429 就调低
   dragon_days: 30             # 爆量龙滚动窗口（交易日）
   dragon_ratio: 1.7           # 3日内：后两日合计量 > 前两日合计 × 此值（触发）
-  dragon_turnover_line: 1.4   # 万亿：触发日前一日全市场成交额的分档线
+  dragon_turnover_line: 1.4   # 万亿：触发日当天全市场成交额的分档线（12-16 改为当天）
   dragon_mv_min: 30           # 爆量龙流通市值下限（亿）
-  dragon_mv_quiet: 120        # 缩量档（前一日成交额<分档线）市值上限（亿）
-  dragon_mv_active: 200       # 放量档（前一日成交额>=分档线）市值上限（亿）
+  dragon_mv_quiet: 120        # 缩量档（当日成交额<分档线）市值上限（亿）
+  dragon_mv_active: 200       # 放量档（当日成交额>=分档线）市值上限（亿）

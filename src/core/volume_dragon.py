@@ -7,7 +7,8 @@
      d3 要更猛才达标，保证是「连续两日」而不是单日脉冲。
   2. 涨停：这 3 天内该股在涨停池里出现过即可——封板、炸板、集合竞价一字板都算
      （daily_zt_pool.sealed ∈ {0,1}；sealed=2 的创/科异动不在口径内）。
-  3. 市值：按「触发日前一交易日」的全市场成交额分档（daily_volume.amount 汇总）：
+  3. 市值：按「触发日当天」的全市场成交额分档（daily_volume.amount 汇总，
+     2026-12-16 用户改：原看前一日）：
      < 1.4 万亿 → 流通市值 30-120 亿；≥ 1.4 万亿 → 30-200 亿。
      流通市值取 3 日内最近一条涨停记录的 float_mv，缺失时用该股最近已知值兜底。
   4. 窗口：近 30 个交易日内的所有触发都记录；一股多次触发按「触发次数」降序排在前面。
@@ -215,8 +216,8 @@ def dragon_payload(db, cal, cfg, trade_date: date) -> dict:
                     break
             if not zt_hit:
                 continue
-            # 市值分档：看触发日「前一交易日」的全市场成交额
-            active = turnover.get(all_days[i - 1], 0.0) >= c["turnover_line"]
+            # 市值分档：看触发日当天的全市场成交额（12-16 用户改为「当天」，原看前一日）
+            active = turnover.get(all_days[i], 0.0) >= c["turnover_line"]
             band_hi = c["mv_active"] if active else c["mv_quiet"]
             mv = float(zt_hit["float_mv"] or 0) or _mv_fallback(db, mv_cache, code)
             if mv <= 0 or not (c["mv_min"] <= mv <= band_hi):
@@ -284,7 +285,7 @@ def dragon_payload(db, cal, cfg, trade_date: date) -> dict:
 
 def _desc(c: dict) -> str:
     return ("近 %d 个交易日 · 3日内后两日合计量 > 前两日合计×%g 且 3日内有涨停"
-            "（含炸板/竞价） · 流通市值：前一日成交额<%g万亿取 %g-%g 亿，"
+            "（含炸板/竞价） · 流通市值：当日成交额<%g万亿取 %g-%g 亿，"
             "≥%g万亿取 %g-%g 亿 · 剔除创/科/ST · 剔除连板兑现/破信号低点"
             % (c["days"], c["ratio"],
                c["turnover_line"] / 1e12, c["mv_min"] / 1e8, c["mv_quiet"] / 1e8,
