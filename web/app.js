@@ -14,6 +14,7 @@ const state = {
   burstTheme: null,
   dragons: null,       // /api/volume/dragons 原始 payload
   dragonDate: null,    // 左栏选中的命中日期（null=全部）
+  dragonOnlyStrong: false,  // 只看筹码分≥60 的强筹码
   overnight: null,     // /api/overnight/orders 原始 payload
   overnightSort: "amount",  // amount=按隔夜单金额 / ratio=按占流通市值比
   overnightMinAmt: 1e7,     // 金额门槛（元），0=全部；默认 1000 万
@@ -1055,9 +1056,20 @@ function renderDragonList() {
 }
 
 function dragonRows() {
-  const rows = state.dragons.stocks || [];
-  if (!state.dragonDate) return rows;
-  return rows.filter((s) => (s.hits || []).some((h) => h.date === state.dragonDate));
+  let rows = state.dragons.stocks || [];
+  if (state.dragonOnlyStrong) rows = rows.filter((s) => (s.chip_score || 0) >= 60);
+  if (state.dragonDate) rows = rows.filter((s) => (s.hits || []).some((h) => h.date === state.dragonDate));
+  return rows;
+}
+
+function chipCellHtml(s) {
+  if (s.chip_score == null) return `<span class="chip-badge weak" title="该触发日还没有筹码数据">—</span>`;
+  const ch = s.chip || {};
+  const g = s.chip_grade || "";
+  const cls = g === "强" ? "strong" : (g === "中" ? "mid" : "weak");
+  const tip = `筹码分 ${s.chip_score}（${g}）· 获利盘 ${ch.profit}% · 溢价 ${ch.premium}% · ` +
+    `250日位置 ${ch.pos250}% · 上方真空 ${ch.vacuum}% · 90%集中度 ${ch.conc90} · 触发日换手 ${ch.turn_t}%`;
+  return `<span class="chip-badge ${cls}" title="${esc(tip)}">${Math.round(s.chip_score)} ${g}</span>`;
 }
 
 function dragonHitTip(h) {
@@ -1080,6 +1092,11 @@ function renderDragonTable() {
     `<span class="hint">${rows.length} 只 · ${state.dragons.desc || ""}</span>`;
   const tbody = $("dragonTable").querySelector("tbody");
   tbody.innerHTML = "";
+  const strongN = (state.dragons.stocks || []).filter((s) => (s.chip_score || 0) >= 60).length;
+  const st = $("dragonChipStatus");
+  if (st) st.textContent = `强筹码 ${strongN} 只${state.dragonOnlyStrong ? "（已筛选）" : ""}`;
+  const cs = $("dragonStrongChip");
+  if (cs) cs.classList.toggle("on", state.dragonOnlyStrong);
   rows.forEach((s) => {
     const tr = document.createElement("tr");
     const dates = (s.hits || []).map((h) =>
@@ -1092,6 +1109,7 @@ function renderDragonTable() {
       <td class="dragon-dates">${dates}</td>
       <td class="dragon-count" title="近30个交易日内触发次数">${s.hit_count}</td>
       <td class="burst-ratio" title="后两日合计量 / 前两日合计量（最大一次）">${s.max_ratio.toFixed(2)}×</td>
+      <td class="chip-cell">${chipCellHtml(s)}</td>
       <td class="dragon-mv" title="触发日流通市值">${fmtMv(s.mv)}</td>
       <td class="dragon-low" title="触发日（最近一次 ${s.last_date}）的日内最低价，跌破即破位">${s.sig_low > 0 ? s.sig_low.toFixed(2) : "-"}</td>
       <td>${lb}</td>
@@ -1125,6 +1143,7 @@ async function setView(v) {
   $("burstMult").hidden = v !== "burst";
   $("burstHint").hidden = v !== "burst";
   $("dragonHint").hidden = v !== "dragon";
+  if ($("dragonFilterBar")) $("dragonFilterBar").hidden = v !== "dragon";
   $("overnightHint").hidden = v !== "overnight";
   $("limitdownHint").hidden = v !== "limitdown";
   $("leaderTable").hidden = v !== "zt";
@@ -2120,6 +2139,7 @@ async function doClip(idx) {
     days: dragon ? 1 : thsState.days,
     source: thsState.source,
     hit_date: dragonHitDate(),
+    strong_only: dragon && state.dragonOnlyStrong,
   });
   clipState = {
     sizes: r.group_sizes, index: idx, total: r.total_groups,
@@ -2190,6 +2210,7 @@ async function doThsTxt() {
       days: dragon ? 1 : thsState.days,
       source: thsState.source,
       hit_date: dragonHitDate(),
+      strong_only: dragon && state.dragonOnlyStrong,
     });
     setThsRange(r);
     renderThsScope();
@@ -2229,6 +2250,7 @@ async function doThsImg() {
       days: dragon ? 1 : thsState.days,
       source: thsState.source,
       hit_date: dragonHitDate(),
+      strong_only: dragon && state.dragonOnlyStrong,
     });
     setThsRange(r);
     if (r.img_opt) imgOpt = r.img_opt;
@@ -2890,6 +2912,14 @@ try {
     const b = e.target.closest(".seg-btn");
     if (b && b.dataset.view !== state.view) setView(b.dataset.view).catch(() => {});
   });
+
+  const dsc = $("dragonStrongChip");
+  if (dsc) {
+    dsc.addEventListener("click", () => {
+      state.dragonOnlyStrong = !state.dragonOnlyStrong;
+      if (state.dragons && state.dragons.ready) renderDragonTable();
+    });
+  }
 
   // 切倍数纯前端重渲染：左栏家数与右栏明细都来自同一份 payload，不会打架
   $("burstMult").addEventListener("click", (e) => {

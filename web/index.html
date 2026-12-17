@@ -80,6 +80,13 @@ window.addEventListener("unhandledrejection", (e) => {
     </div>
     <div class="bd-hint" id="burstHint" hidden></div>
     <div class="bd-hint" id="dragonHint" hidden></div>
+    <div class="leader-filter-bar" id="dragonFilterBar" hidden>
+      <span class="lfb-label">筹码</span>
+      <div class="lfb-chips">
+        <button class="lfb-chip" id="dragonStrongChip" title="筹码分≥60（历史 Top20% 附近）：只显示强筹码，导出也一起生效">只看强筹码 ≥60</button>
+      </div>
+      <span class="lfb-status" id="dragonChipStatus"></span>
+    </div>
     <div class="bd-hint" id="overnightHint" hidden></div>
     <div class="bd-hint" id="limitdownHint" hidden></div>
 
@@ -200,7 +207,7 @@ window.addEventListener("unhandledrejection", (e) => {
     <table id="dragonTable" hidden>
       <thead>
         <tr>
-          <th>股票</th><th>触发日期</th><th>次数</th><th>量比</th><th>流通市值</th>
+          <th>股票</th><th>触发日期</th><th>次数</th><th>量比</th><th>筹码分</th><th>流通市值</th>
           <th>信号低点</th><th>连板</th><th>涨停时间</th><th>涨停原因</th>
         </tr>
       </thead>

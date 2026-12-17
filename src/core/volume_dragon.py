@@ -158,6 +158,28 @@ def _death_reason(db, code: str, sig_date: str, anchor: str) -> str:
     return ""
 
 
+
+
+# ------------------------------------------------------------------ 筹码分
+
+def _chip_grade(score: float) -> str:
+    """筹码分档位：≥60 强 / ≥40 中 / 其余 弱。"""
+    if score is None:
+        return ""
+    return "强" if score >= 60 else ("中" if score >= 40 else "弱")
+
+
+def _chip_map(db, upto: str) -> dict:
+    """(trade_date, code) -> chip_daily 行。表不存在时返回空字典（老库/测试库不报错）。"""
+    try:
+        rows = db.query(
+            "SELECT trade_date, code, score, profit, premium, pos250, vacuum, conc90, "
+            "       ret20, turn_t FROM chip_daily WHERE trade_date <= ?", (upto,))
+    except Exception:  # noqa: BLE001
+        return {}
+    return {(r["trade_date"], r["code"]): dict(r) for r in rows}
+
+
 # ------------------------------------------------------------------ 主流程
 
 def dragon_payload(db, cal, cfg, trade_date: date) -> dict:
@@ -252,6 +274,23 @@ def dragon_payload(db, cal, cfg, trade_date: date) -> dict:
             "reason": (last.get("reason") or "")[:200],
             "hits": st["hits"],
         })
+    # 筹码分：按触发日挂到每只票（最近一次触发日为主）；没有 chip_daily 表/该日无数据则不挂
+    chip = _chip_map(db, ds)
+    for st in stocks:
+        for h in st["hits"]:
+            ch = chip.get((h["date"], st["code"]))
+            if ch:
+                h["chip_score"] = ch["score"]
+        ch = chip.get((st["last_date"], st["code"]))
+        if ch:
+            st["chip_score"] = ch["score"]
+            st["chip_grade"] = _chip_grade(ch["score"])
+            st["chip"] = {
+                "score": ch["score"], "profit": ch["profit"], "premium": ch["premium"],
+                "pos250": ch["pos250"], "vacuum": ch["vacuum"], "conc90": ch["conc90"],
+                "ret20": ch["ret20"], "turn_t": ch["turn_t"],
+            }
+
     # 触发次数降序（用户要求），同次数按最近触发日、最大量比降序
     stocks.sort(key=lambda x: (x["hit_count"], x["last_date"], x["max_ratio"]),
                 reverse=True)
@@ -295,7 +334,7 @@ def _desc(c: dict) -> str:
 # ------------------------------------------------------------------ 导出
 
 def export_codes(db, cal, cfg, trade_date: date,
-                 hit_date: str | None = None) -> list[dict]:
+                 hit_date: str | None = None, strong_only: bool = False) -> list[dict]:
     """爆量龙池 -> [{code, theme}]，同花顺导入/剪贴板共用（单一分组）。
 
     hit_date 只导「那天触发过」的票（前端左栏按触发日期筛选时传入），
@@ -307,6 +346,8 @@ def export_codes(db, cal, cfg, trade_date: date,
     out = []
     for s in p.get("stocks") or []:
         if hit_date and not any(h["date"] == hit_date for h in s.get("hits") or []):
+            continue
+        if strong_only and (s.get("chip_score") or 0) < 60:
             continue
         out.append({"code": s["code"], "theme": tag})
     return out

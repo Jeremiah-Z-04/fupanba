@@ -43,6 +43,7 @@ class DateReq(BaseModel):
     days: int = 1                     # 仅剪贴板用：合并最近 N 个有数据的交易日
     source: str = ""                  # dragon = 导爆量龙池（忽略 theme）
     hit_date: str | None = None       # dragon 模式：只导那天命中过的票，空=整池
+    strong_only: bool = False         # dragon 模式：只导筹码分≥60 的强筹码
 
 class BackfillReq(BaseModel):
     days: int = 30
@@ -86,6 +87,7 @@ class ExportThsReq(BaseModel):
     days: int = 1                     # 合并最近 N 个有数据的交易日（1=当日，老行为）
     source: str = ""                  # dragon = 导爆量龙池（忽略 theme，单一分组）
     hit_date: str | None = None       # dragon 模式：只导那天命中过的票，空=整池
+    strong_only: bool = False         # dragon 模式：只导筹码分≥60 的强筹码
 
 class ImageItem(BaseModel):
     path: str
@@ -1100,7 +1102,8 @@ def create_app() -> FastAPI:
         if is_dragon:
             from src.core import volume_dragon as vd
             rows = vd.export_codes(pipe.db, cal, cfg, d,
-                                   (req.hit_date or "").strip() or None)
+                                   (req.hit_date or "").strip() or None,
+                                   bool(req.strong_only))
         else:
             rows = ths.collect_codes_multi(pipe.db, dates, req.theme or None)
         if not rows:
@@ -1145,7 +1148,8 @@ def create_app() -> FastAPI:
         if is_dragon:
             from src.core import volume_dragon as vd
             rows = vd.export_codes(pipe.db, cal, cfg, d,
-                                   (req.hit_date or "").strip() or None)
+                                   (req.hit_date or "").strip() or None,
+                                   bool(req.strong_only))
         else:
             rows = ths.collect_codes_multi(pipe.db, dates, req.theme if scope == "single" else None)
         if not rows:
