@@ -8,7 +8,7 @@
   4. 流通市值分档：触发日当天大盘成交额 <1.4万亿 → 30-120 亿；≥1.4万亿 → 30-200 亿（12-16 改为当天）
   5. 创业板/科创板/ST 剔除
   6. 触发次数排序（次数多在前），多触发日期降序列出
-  7. 连板兑现 / 破信号低点 剔除
+  7. 连板兑现（触发日之后才走出的连板）/ 破信号低点 剔除
   8. 同花顺导出按触发日筛选
 """
 from __future__ import annotations
@@ -83,8 +83,10 @@ class DragonPayloadTest(unittest.TestCase):
         rows += vols("600007", [100, 100, 100, 100, 300])
         rows += vols("600008", [100, 100, 100, 100, 300])
         rows += vols("600009", [100, 100, 100, 100, 300])
-        # 癸：10-29 触发且当日已是 2 连板 → 连板兑现剔除
+        # 癸：10-29 触发且当日已是 2 连板 → 保留（2026-12-17 改：触发日已有连板不算兑现）
         rows += vols("600010", [100, 100, 50, 300, 200])
+        # 丑：10-29 触发（当日 1 板），10-30 才走出 2 连板 → 连板兑现剔除
+        rows += vols("600012", [100, 100, 50, 300, 200])
         # 子：10-29 触发，10-30 跌破触发日低点 → 破位剔除
         rows += vols("600011", [100, 100, 50, 300, 200])
         # 创业板 / 科创板 / ST：条件全够也不入池
@@ -118,6 +120,8 @@ class DragonPayloadTest(unittest.TestCase):
                 zt("600008", TODAY, sealed=1, lb=1, name="辛", mv=210e8),
                 zt("600009", TODAY, sealed=1, lb=1, name="壬", mv=110e8),
                 zt("600010", "2026-10-29", sealed=1, lb=2, name="癸"),
+                zt("600012", "2026-10-29", sealed=1, lb=1, name="丑"),
+                zt("600012", "2026-10-30", sealed=1, lb=2, name="丑"),
                 zt("600011", "2026-10-29", sealed=1, lb=1, name="子"),
                 zt("300001", TODAY, sealed=1, lb=1, name="创板"),
                 zt("688001", TODAY, sealed=1, lb=1, name="科板"),
@@ -182,7 +186,8 @@ class DragonPayloadTest(unittest.TestCase):
     def test_death_rules(self):
         p = self._payload()
         codes = {s["code"] for s in p["stocks"]}
-        self.assertNotIn("600010", codes)   # 触发日当天已是 2 连板 → 兑现
+        self.assertIn("600010", codes)      # 触发日当天已是 2 连板 → 保留
+        self.assertNotIn("600012", codes)   # 触发日之后才走出 2 连板 → 兑现剔除
         self.assertNotIn("600011", codes)   # 次日跌破触发日低点 → 破位
         self.assertEqual(p["filtered"]["lianban"], 1)
         self.assertEqual(p["filtered"]["break_low"], 1)

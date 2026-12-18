@@ -1,10 +1,11 @@
 # -*- coding: utf-8 -*-
 """爆量龙：近 N 个交易日里「两日量能加速 + 3日内有涨停 + 流通市值分档」的股票池。
 
-口径（用户拍板 2026-12-13，整体替换 11-20 的「前5日最高量×2」版）：
-  1. 量能：任取连续 3 个交易日 d1/d2/d3，若「后两日合计(d2+d3) > 前两日合计(d1+d2) × 1.7」
+口径（用户拍板 2026-12-13；2026-12-17 把阈值从 1.7 上调到 2.0）：
+  1. 量能：任取连续 3 个交易日 d1/d2/d3，若「后两日合计(d2+d3) > 前两日合计(d1+d2) × 2.0」
      → 记为一次触发（触发日 = d3）。d2 同时出现在两个窗口是刻意的：d2 已放量时
      d3 要更猛才达标，保证是「连续两日」而不是单日脉冲。
+     上调依据：强筹码(≥60)内 大成功 13.3%→16.0%、连板≥2 9.9%→11.8%，1.7~2.0 档最弱。
   2. 涨停：这 3 天内该股在涨停池里出现过即可——封板、炸板、集合竞价一字板都算
      （daily_zt_pool.sealed ∈ {0,1}；sealed=2 的创/科异动不在口径内）。
   3. 市值：按「触发日当天」的全市场成交额分档（daily_volume.amount 汇总，
@@ -35,7 +36,7 @@ def dcfg(cfg) -> dict:
     """把爆量龙相关配置读成一个 dict（金额统一换成元）。"""
     return {
         "days": int(cfg.get("volume.dragon_days", 30)),
-        "ratio": float(cfg.get("volume.dragon_ratio", 1.7)),
+        "ratio": float(cfg.get("volume.dragon_ratio", 2.0)),
         "turnover_line": float(cfg.get("volume.dragon_turnover_line", 1.4)) * 1e12,
         "mv_min": float(cfg.get("volume.dragon_mv_min", 30)) * 1e8,
         "mv_quiet": float(cfg.get("volume.dragon_mv_quiet", 120)) * 1e8,
@@ -130,15 +131,16 @@ def _vol_series(db, codes: list[str], days: list[str]) -> dict[str, dict[str, tu
 def _death_reason(db, code: str, sig_date: str, anchor: str) -> str:
     """以「最近一次触发日」sig_date 为锚点判剔除，返回 ''（留）或死因标记。
 
-    规则1 连板兑现（用户拍板 2026-11-25）：
-      触发日当天或其后出现连板（sealed 且 lianban_height>=2）→ 删。
-      等价于：只留「其后没走出连板」的票。
+    规则1 连板兑现（2026-12-17 按回测口径改为「触发日之后」）：
+      触发日之后才出现连板（sealed 且 lianban_height>=2）→ 删。
+      触发日当天已经是 2 板及以上的保留：回测里触发时 2 板大成功 9.0%、
+      3 板 12.3%、≥4 板 24.2%（基准 6.7%），旧规则把最强的一段误删了。
     规则2 跌破信号低点：
       触发日日内最低价 L，其后任一日最低价 < L → 删。
       后续行缺低点数据时用收盘价兜底（收盘 < L 则最低价必然 < L）。
     """
     if db.query(
-            "SELECT 1 FROM daily_zt_pool WHERE code=? AND trade_date>=? "
+            "SELECT 1 FROM daily_zt_pool WHERE code=? AND trade_date>? "
             "AND trade_date<=? AND sealed=1 AND lianban_height>=2 LIMIT 1",
             (code, sig_date, anchor)):
         return "lianban"
@@ -228,7 +230,7 @@ def dragon_payload(db, cal, cfg, trade_date: date) -> dict:
             (v1, _), (v2, _), (v3, low3) = cell
             base_pair, tail_pair = v1 + v2, v2 + v3
             if base_pair <= 0 or tail_pair <= ratio_min * base_pair:
-                continue                    # 后两日合计没到前两日合计的 1.7 倍
+                continue                    # 后两日合计没到前两日合计的 ratio 倍
             # 3 日内要有过涨停（封板/炸板/竞价一字都算）
             zt_hit = None
             for j in (i, i - 1, i - 2):

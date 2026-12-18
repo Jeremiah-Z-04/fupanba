@@ -15,6 +15,10 @@ const state = {
   dragons: null,       // /api/volume/dragons 原始 payload
   dragonDate: null,    // 左栏选中的命中日期（null=全部）
   dragonOnlyStrong: false,  // 只看筹码分≥60 的强筹码
+  dragonSort: "chip",       // 爆量龙排序：chip=按筹码分降序 / count=原顺序（触发次数）
+  fb: null,                 // /api/volume/firstboard 原始 payload（首板·强筹码）
+  fbDate: null,             // 首板强筹当前查看的日期
+  fbOnlyStrong: false,      // 首板强筹：只看筹码分≥60
   overnight: null,     // /api/overnight/orders 原始 payload
   overnightSort: "amount",  // amount=按隔夜单金额 / ratio=按占流通市值比
   overnightMinAmt: 1e7,     // 金额门槛（元），0=全部；默认 1000 万
@@ -211,6 +215,10 @@ async function loadResults() {
   }
   if (state.view === "dragon") {      // 爆量龙同理：一个接口直接出股票池
     await loadDragons(d);
+    return;
+  }
+  if (state.view === "fb") {          // 首板强筹：按日期取当日首板
+    await loadFirstBoard(d);
     return;
   }
   renderThemes();
@@ -976,6 +984,99 @@ function clearBurstTable() {
   $("leaderTitle").innerHTML = `爆量明细 <span class="hint">← 点击左侧板块查看</span>`;
 }
 
+
+/* ---------- 首板 · 强筹码 ---------- */
+async function loadFirstBoard(d) {
+  const hint = $("fbHint");
+  if (hint) { hint.hidden = false; hint.textContent = "加载首板强筹…"; }
+  $("themeList").innerHTML = `<div class="unassigned-empty">加载中…</div>`;
+  $("themeCount").textContent = "";
+  let r;
+  try {
+    r = await api(`/api/volume/firstboard?date=${d}`);
+  } catch (e) {
+    if (hint) hint.textContent = "首板强筹加载失败: " + e.message;
+    return;
+  }
+  state.fb = r;
+  state.fbDate = r.date || null;
+  if (!r.ready) {
+    $("themeList").innerHTML = `<div class="unassigned-empty">${esc(r.hint || "暂无数据")}</div>`;
+    clearFbTable();
+    if (hint) { hint.hidden = false; hint.textContent = r.hint || ""; }
+    return;
+  }
+  if (hint) hint.textContent = r.desc || "";
+  renderFbList();
+  renderFbTable();
+}
+
+function fbRows() {
+  let rows = (state.fb.stocks || []).slice();
+  if (state.fbOnlyStrong) rows = rows.filter((s) => (s.score || 0) >= 60);
+  return rows;
+}
+
+function renderFbList() {
+  const list = $("themeList");
+  list.innerHTML = "";
+  $("themeCount").textContent = `${state.fb.total || 0} 只 · 强筹码 ${state.fb.strong || 0} 只`;
+  const dates = state.fb.dates || [];
+  dates.forEach((x) => {
+    const item = document.createElement("div");
+    const on = x.trade_date === state.fbDate;
+    item.className = "theme-item" + (on ? " active" : "");
+    item.title = `${x.trade_date} 首板 ${x.n} 只，其中强筹码 ${x.s || 0} 只`;
+    item.innerHTML = `<span class="t-name">${x.trade_date}
+        <span class="t-count">${x.n} 只${x.s ? ` · 强${x.s}` : ""}</span></span>`;
+    item.onclick = () => { if (x.trade_date !== state.fbDate) loadFirstBoard(x.trade_date); };
+    list.appendChild(item);
+  });
+  A.stagger(list.querySelectorAll(".theme-item"));
+  requestAnimationFrame(updateScrollHint);
+}
+
+function renderFbTable() {
+  hideCard();
+  const rows = fbRows();
+  const strongN = (state.fb.stocks || []).filter((s) => (s.score || 0) >= 60).length;
+  $("leaderTitle").innerHTML = `首板 · 强筹码 · ${state.fbDate || ""} ` +
+    `<span class="hint">${rows.length} 只 · 当日全部首板 ${state.fb.total || 0} 只 · 强筹码 ${strongN} 只 · 按启动前 T-1 筹码分排序</span>`;
+  const st = $("fbStatus");
+  if (st) st.textContent = `强筹码 ${strongN} 只${state.fbOnlyStrong ? "（已筛选）" : ""}`;
+  const btn = $("fbStrongChip");
+  if (btn) btn.classList.toggle("on", state.fbOnlyStrong);
+  const tbody = $("fbTable").querySelector("tbody");
+  tbody.innerHTML = "";
+  rows.forEach((s) => {
+    const tr = document.createElement("tr");
+    const g = s.grade || "";
+    const cls = g === "强" ? "strong" : (g === "中" ? "mid" : "weak");
+    const mb = s.mv != null ? fmtMv(s.mv * 1e8) : "-";
+    tr.innerHTML = `
+      <td><span class="stock-code">${s.code}</span><span class="stock-name">${esc(s.name)}</span></td>
+      <td>${s.trade_date}</td>
+      <td class="chip-cell"><span class="chip-badge ${cls}" title="筹码分 ${s.score}（${g}）· 获利盘 ${s.profit}% · 溢价 ${s.premium}% · 250位置 ${s.pos250}% · 上方真空 ${s.vacuum}%">${Math.round(s.score)} ${g}</span></td>
+      <td>${s.profit}%</td>
+      <td>${s.premium > 0 ? "+" : ""}${s.premium}%</td>
+      <td>${s.pos250}%</td>
+      <td>${s.vacuum}%</td>
+      <td>${s.conc90}</td>
+      <td>${s.turn_t}%</td>
+      <td>${mb}</td>
+      <td class="dragon-reason" title="${esc(s.reason || "")}">${esc(s.reason || "—")}</td>`;
+    tbody.appendChild(tr);
+    bindRowCard(tr, s.code);
+    tr.addEventListener("click", () => selectStockForNote(s.code, s.name));
+  });
+  A.stagger(tbody.querySelectorAll("tr"));
+}
+
+function clearFbTable() {
+  $("fbTable").querySelector("tbody").innerHTML = "";
+  $("leaderTitle").innerHTML = `首板 · 强筹码 <span class="hint">← 点击左侧日期切换</span>`;
+}
+
 /* ---------- 爆量龙（近30个交易日：涨停日量 >= 前5日最高量 × 2） ---------- */
 async function loadDragons(d) {
   const hint = $("dragonHint");
@@ -1056,9 +1157,14 @@ function renderDragonList() {
 }
 
 function dragonRows() {
-  let rows = state.dragons.stocks || [];
+  let rows = (state.dragons.stocks || []).slice();
   if (state.dragonOnlyStrong) rows = rows.filter((s) => (s.chip_score || 0) >= 60);
   if (state.dragonDate) rows = rows.filter((s) => (s.hits || []).some((h) => h.date === state.dragonDate));
+  if (state.dragonSort === "chip") {
+    const sc = (s) => (s.chip_score == null ? -99 : s.chip_score);
+    rows.sort((a, b) => sc(b) - sc(a) || b.hit_count - a.hit_count
+      || String(b.last_date || "").localeCompare(String(a.last_date || "")));
+  }
   return rows;
 }
 
@@ -1094,9 +1200,13 @@ function renderDragonTable() {
   tbody.innerHTML = "";
   const strongN = (state.dragons.stocks || []).filter((s) => (s.chip_score || 0) >= 60).length;
   const st = $("dragonChipStatus");
-  if (st) st.textContent = `强筹码 ${strongN} 只${state.dragonOnlyStrong ? "（已筛选）" : ""}`;
+  if (st) st.textContent = `强筹码 ${strongN} 只${state.dragonOnlyStrong ? "（已筛选）" : ""}` +
+    (state.dragonSort === "chip" ? " · 按筹码分排序" : "");
   const cs = $("dragonStrongChip");
   if (cs) cs.classList.toggle("on", state.dragonOnlyStrong);
+  const scBtn = $("dragonSortChip"), cntBtn = $("dragonSortCount");
+  if (scBtn) scBtn.classList.toggle("on", state.dragonSort === "chip");
+  if (cntBtn) cntBtn.classList.toggle("on", state.dragonSort === "count");
   rows.forEach((s) => {
     const tr = document.createElement("tr");
     const dates = (s.hits || []).map((h) =>
@@ -1137,6 +1247,7 @@ async function setView(v) {
   $("themeHeadLabel").textContent =
     v === "burst" ? "爆量板块"
       : v === "dragon" ? "爆量龙 · 按日期"
+      : v === "fb" ? "首板 · 强筹码"
       : v === "overnight" ? "隔夜单 · 排序方式"
       : v === "limitdown" ? "领跌 · 连跌停档"
       : "题材强度";
@@ -1144,6 +1255,9 @@ async function setView(v) {
   $("burstHint").hidden = v !== "burst";
   $("dragonHint").hidden = v !== "dragon";
   if ($("dragonFilterBar")) $("dragonFilterBar").hidden = v !== "dragon";
+  if ($("fbHint")) $("fbHint").hidden = v !== "fb";
+  if ($("fbFilterBar")) $("fbFilterBar").hidden = v !== "fb";
+  if ($("fbTable")) $("fbTable").hidden = v !== "fb";
   $("overnightHint").hidden = v !== "overnight";
   $("limitdownHint").hidden = v !== "limitdown";
   $("leaderTable").hidden = v !== "zt";
@@ -1173,6 +1287,10 @@ async function setView(v) {
     state.activeTheme = null;
     $("leaderTitle").innerHTML = `爆量龙 <span class="hint">← 点击左侧日期查看</span>`;
     if (state.date) await loadDragons(state.date);
+  } else if (v === "fb") {
+    state.activeTheme = null;
+    $("leaderTitle").innerHTML = `首板 · 强筹码 <span class="hint">← 点击左侧日期切换</span>`;
+    if (state.date) await loadFirstBoard(state.date);
   } else if (v === "overnight") {
     state.activeTheme = null;
     $("leaderTitle").innerHTML = `隔夜单 <span class="hint">← 点击左侧排序方式</span>`;
@@ -2062,9 +2180,10 @@ function setThsRange(r) {
 
 function openThs() {
   const dragon = state.view === "dragon";
-  if (!dragon && !state.activeTheme) return setStatus("请先在左侧选择题材");
+  const fb = state.view === "fb";
+  if (!dragon && !fb && !state.activeTheme) return setStatus("请先在左侧选择题材");
   const keepDays = thsState.days || 1;   // 记住上次选的合并天数，其余状态重置
-  thsState = { scope: "single", source: dragon ? "dragon" : "", dir: "",
+  thsState = { scope: "single", source: dragon ? "dragon" : (fb ? "firstboard" : ""), dir: "",
                files: [], images: [], skipped: [],
                total: 0, themes: 0, days: keepDays, dates: [], rangeLabel: "" };
   // 页面缓存与脚本版本不一致时缺 #thsModal：退化成纯粘贴，绝不抛错
@@ -2083,7 +2202,7 @@ function openThs() {
   if (dayInput) dayInput.value = thsState.days;
   // 爆量龙池自带 30 日滚动窗口，不参与「合并最近 N 个交易日」
   const dayRow = $("thsDaysRow");
-  if (dayRow) dayRow.hidden = dragon;
+  if (dayRow) dayRow.hidden = dragon || fb;
   setThsRange();
   const single = $("thsIncludeSingle");
   if (single) single.checked = false;
@@ -2110,36 +2229,42 @@ function dragonHitDate() {
 
 function renderThsScope() {
   const dragon = thsState.source === "dragon";
+  const fb = thsState.source === "firstboard";
+  const pool = dragon || fb;
   document.querySelectorAll("#thsScope .seg-btn").forEach((b) => {
     b.classList.toggle("on", b.dataset.scope === thsState.scope);
-    b.textContent = dragon
+    b.textContent = pool
       ? (b.dataset.scope === "single" ? "当前筛选" : "整个池子")
       : (b.dataset.scope === "single" ? "当前题材" : "全部题材");
   });
   const sub = $("thsSub");
   if (sub) {
-    const range = (!dragon && thsState.dates.length > 1) ? ` · 近 ${thsState.dates.length} 日合并` : "";
+    const range = (!pool && thsState.dates.length > 1) ? ` · 近 ${thsState.dates.length} 日合并` : "";
     sub.textContent = dragon
       ? (thsState.scope === "all" ? "爆量龙池（整个池子）"
          : `爆量龙池${state.dragonDate ? " · 命中日 " + state.dragonDate : "（全部）"}`)
+      : fb
+        ? `首板强筹 · ${state.fbDate || state.date}${state.fbOnlyStrong ? " · 仅强筹码" : ""}`
       : (thsState.scope === "single"
         ? `当前题材：${state.activeTheme || "未选择"}`
         : "全部题材，每个题材一个板块") + range;
   }
   const row = $("thsIncludeRow");
-  if (row) row.hidden = dragon || thsState.scope !== "all";
+  if (row) row.hidden = pool || thsState.scope !== "all";
 }
 
 async function doClip(idx) {
   const dragon = thsState.source === "dragon";
+  const fb = thsState.source === "firstboard";
+  const pool = dragon || fb;
   const r = await post("/api/clipboard", {
-    date: state.date,
-    theme: (!dragon && thsState.scope === "single") ? state.activeTheme : null,
+    date: fb ? (state.fbDate || state.date) : state.date,
+    theme: (!pool && thsState.scope === "single") ? state.activeTheme : null,
     group_index: idx,
-    days: dragon ? 1 : thsState.days,
+    days: pool ? 1 : thsState.days,
     source: thsState.source,
     hit_date: dragonHitDate(),
-    strong_only: dragon && state.dragonOnlyStrong,
+    strong_only: (dragon && state.dragonOnlyStrong) || (fb && state.fbOnlyStrong),
   });
   clipState = {
     sizes: r.group_sizes, index: idx, total: r.total_groups,
@@ -2153,6 +2278,8 @@ async function doClip(idx) {
 function renderClip() {
   const label = thsState.source === "dragon"
     ? `「${thsState.scope === "all" ? "爆量龙池" : "爆量龙" + (state.dragonDate ? "·" + state.dragonDate.slice(5) : "")}」`
+    : thsState.source === "firstboard"
+      ? `「首板强筹${state.fbDate ? "·" + state.fbDate.slice(5) : ""}${state.fbOnlyStrong ? "·仅强" : ""}」`
     : (clipState.scope === "single" ? `「${state.activeTheme}」` : "全部题材");
   const dayTag = thsState.dates.length > 1 ? `近 ${thsState.dates.length} 日` : "";
   const hint = $("clipHint");
@@ -2201,16 +2328,18 @@ async function doThsTxt() {
   btn.disabled = true;
   $("thsProgress").textContent = "正在生成…";
   const dragon = thsState.source === "dragon";
+  const fb = thsState.source === "firstboard";
+  const pool = dragon || fb;
   try {
     const r = await post("/api/export/ths", {
-      date: state.date,
-      theme: (!dragon && thsState.scope === "single") ? state.activeTheme : null,
+      date: fb ? (state.fbDate || state.date) : state.date,
+      theme: (!pool && thsState.scope === "single") ? state.activeTheme : null,
       scope: thsState.scope,
       include_single: $("thsIncludeSingle").checked,
-      days: dragon ? 1 : thsState.days,
+      days: pool ? 1 : thsState.days,
       source: thsState.source,
       hit_date: dragonHitDate(),
-      strong_only: dragon && state.dragonOnlyStrong,
+      strong_only: (dragon && state.dragonOnlyStrong) || (fb && state.fbOnlyStrong),
     });
     setThsRange(r);
     renderThsScope();
@@ -2237,7 +2366,9 @@ async function doThsTxt() {
 /* 生成图片：canvas 渲染 → base64 → 一次回传落盘 */
 async function doThsImg() {
   const dragon = thsState.source === "dragon";
-  if (!dragon && thsState.scope !== "single") {
+  const fb = thsState.source === "firstboard";
+  const pool = dragon || fb;
+  if (!pool && thsState.scope !== "single") {
     return setStatus("图片请切到「当前题材」再生成：同花顺一次只识别 10~20 只");
   }
   const btn = $("thsImgBtn");
@@ -2245,12 +2376,13 @@ async function doThsImg() {
   $("thsProgress").textContent = "正在渲染图片…";
   try {
     const r = await post("/api/export/ths", {
-      date: state.date, theme: dragon ? null : state.activeTheme, scope: "single",
+      date: fb ? (state.fbDate || state.date) : state.date,
+      theme: pool ? null : state.activeTheme, scope: "single",
       include_single: false,
-      days: dragon ? 1 : thsState.days,
+      days: pool ? 1 : thsState.days,
       source: thsState.source,
       hit_date: dragonHitDate(),
-      strong_only: dragon && state.dragonOnlyStrong,
+      strong_only: (dragon && state.dragonOnlyStrong) || (fb && state.fbOnlyStrong),
     });
     setThsRange(r);
     if (r.img_opt) imgOpt = r.img_opt;
@@ -2919,6 +3051,23 @@ try {
       state.dragonOnlyStrong = !state.dragonOnlyStrong;
       if (state.dragons && state.dragons.ready) renderDragonTable();
     });
+  }
+  const fbc = $("fbStrongChip");
+  if (fbc) {
+    fbc.addEventListener("click", () => {
+      state.fbOnlyStrong = !state.fbOnlyStrong;
+      if (state.fb && state.fb.ready) renderFbTable();
+    });
+  }
+  const sortChip = $("dragonSortChip"), sortCount = $("dragonSortCount");
+  if (sortChip && sortCount) {
+    const setSort = (v) => {
+      if (state.dragonSort === v) return;
+      state.dragonSort = v;
+      if (state.dragons && state.dragons.ready) renderDragonTable();
+    };
+    sortChip.addEventListener("click", () => setSort("chip"));
+    sortCount.addEventListener("click", () => setSort("count"));
   }
 
   // 切倍数纯前端重渲染：左栏家数与右栏明细都来自同一份 payload，不会打架

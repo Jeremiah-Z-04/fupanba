@@ -70,7 +70,8 @@ window.addEventListener("unhandledrejection", (e) => {
     <div class="seg left-scope" id="viewScope">
       <button class="seg-btn on" data-view="zt" title="涨停股按题材归类的板块排行">涨停题材</button>
       <button class="seg-btn" data-view="burst" title="当日成交量达到前5日最低量 2/3 倍的股票，按题材归类">爆量题材</button>
-      <button class="seg-btn" data-view="dragon" title="近30个交易日内：3日内后两日合计量>前两日合计×1.7 且 3日内有涨停（含炸板/竞价），流通市值按前一日大盘成交额分档（30-120亿 / 30-200亿）">爆量龙</button>
+      <button class="seg-btn" data-view="dragon" title="近30个交易日内：3日内后两日合计量>前两日合计×2.0 且 3日内有涨停（含炸板/竞价），流通市值按前一日大盘成交额分档（30-120亿 / 30-200亿）">爆量龙</button>
+      <button class="seg-btn" data-view="fb" title="当日全部首板（主板非ST），按启动前一日筹码分从高到低排序；强筹码=分数≥60">首板强筹</button>
       <button class="seg-btn" data-view="overnight" title="全市场集合竞价买方未匹配量（隔夜封单）Top50，支持按金额/占流通市值排序">隔夜单</button>
       <button class="seg-btn" data-view="limitdown" title="连续跌停 ≥2 的领跌品种；出现 ≥3 连跌停提示情绪冰点">领跌</button>
     </div>
@@ -81,11 +82,24 @@ window.addEventListener("unhandledrejection", (e) => {
     <div class="bd-hint" id="burstHint" hidden></div>
     <div class="bd-hint" id="dragonHint" hidden></div>
     <div class="leader-filter-bar" id="dragonFilterBar" hidden>
+      <span class="lfb-label">排序</span>
+      <div class="lfb-chips">
+        <button class="lfb-chip on" id="dragonSortChip" title="按最近一次触发日的筹码分从高到低（无分数排最后）">筹码分</button>
+        <button class="lfb-chip" id="dragonSortCount" title="原来的顺序：近30个交易日触发次数从多到少">触发次数</button>
+      </div>
       <span class="lfb-label">筹码</span>
       <div class="lfb-chips">
         <button class="lfb-chip" id="dragonStrongChip" title="筹码分≥60（历史 Top20% 附近）：只显示强筹码，导出也一起生效">只看强筹码 ≥60</button>
       </div>
       <span class="lfb-status" id="dragonChipStatus"></span>
+    </div>
+    <div class="bd-hint" id="fbHint" hidden></div>
+    <div class="leader-filter-bar" id="fbFilterBar" hidden>
+      <span class="lfb-label">筹码</span>
+      <div class="lfb-chips">
+        <button class="lfb-chip" id="fbStrongChip" title="筹码分≥60（历史 Top20% 附近）：只显示强筹码，导出也一起生效">只看强筹码 ≥60</button>
+      </div>
+      <span class="lfb-status" id="fbStatus"></span>
     </div>
     <div class="bd-hint" id="overnightHint" hidden></div>
     <div class="bd-hint" id="limitdownHint" hidden></div>
@@ -218,6 +232,15 @@ window.addEventListener("unhandledrejection", (e) => {
       <div class="lfb-chips" id="overnightFilterChips"></div>
       <span class="lfb-status" id="overnightFilterStatus"></span>
     </div>
+    <table id="fbTable" hidden>
+      <thead>
+        <tr>
+          <th>股票</th><th>首板日</th><th>筹码分</th><th>获利盘</th><th>溢价</th><th>250位置</th>
+          <th>上方真空</th><th>90集中度</th><th>换手</th><th>流通市值</th><th>题材</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
     <table id="overnightTable" hidden>
       <thead>
         <tr>

@@ -666,6 +666,13 @@ def create_app() -> FastAPI:
         from src.core import volume_dragon as vd
         return vd.dragon_payload(pipe.db, cal, cfg, d)
 
+    @app.get("/api/volume/firstboard")
+    def api_volume_firstboard(date: str | None = None):
+        """首板·强筹码：当日首板（主板非ST、封板）按启动前 T-1 筹码分排序。"""
+        d = _d(date)
+        from src.core import first_board as fbd
+        return fbd.board_payload(pipe.db, d)
+
     @app.get("/api/isolated")
     def api_isolated(date: str | None = None):
         """独立个股题材：只有 1~2 只股、且这些股没出现在其他任何题材里的小板块。
@@ -1099,16 +1106,21 @@ def create_app() -> FastAPI:
     def api_clipboard(req: DateReq):
         d, dates, range_name, range_label = _ths_range(req.date, req.days)
         is_dragon = (req.source or "").lower() == "dragon"
+        is_fb = (req.source or "").lower() == "firstboard"
         if is_dragon:
             from src.core import volume_dragon as vd
             rows = vd.export_codes(pipe.db, cal, cfg, d,
                                    (req.hit_date or "").strip() or None,
                                    bool(req.strong_only))
+        elif is_fb:
+            from src.core import first_board as fbd
+            rows = fbd.export_codes(pipe.db, d, bool(req.strong_only))
         else:
             rows = ths.collect_codes_multi(pipe.db, dates, req.theme or None)
         if not rows:
             raise HTTPException(404, "爆量龙池当前没有可导出的股票" if is_dragon
-                               else f"{range_label} 无可导出的题材成分股")
+                               else ("首板强筹当前没有可导出的股票" if is_fb
+                                     else f"{range_label} 无可导出的题材成分股"))
         groups = build_code_groups(rows, cfg)
         if not groups:
             raise HTTPException(404, f"{range_label} 无可导出的题材成分股")
@@ -1134,9 +1146,10 @@ def create_app() -> FastAPI:
         d, dates, range_name, range_label = _ths_range(req.date, req.days)
         scope = (req.scope or "single").lower()
         is_dragon = (req.source or "").lower() == "dragon"
+        is_fb = (req.source or "").lower() == "firstboard"
         if scope not in {"single", "all"}:
             raise HTTPException(400, f"未知的导出范围: {req.scope}")
-        if scope == "single" and not req.theme and not is_dragon:
+        if scope == "single" and not req.theme and not is_dragon and not is_fb:
             raise HTTPException(400, "请先在左侧选择题材")
 
         base = {"ok": True, "date": d.isoformat(), "dates": dates,
@@ -1150,11 +1163,16 @@ def create_app() -> FastAPI:
             rows = vd.export_codes(pipe.db, cal, cfg, d,
                                    (req.hit_date or "").strip() or None,
                                    bool(req.strong_only))
+        elif is_fb:
+            from src.core import first_board as fbd
+            rows = fbd.export_codes(pipe.db, d, bool(req.strong_only))
         else:
             rows = ths.collect_codes_multi(pipe.db, dates, req.theme if scope == "single" else None)
         if not rows:
             if is_dragon:
                 hint = "爆量龙池当前没有可导出的股票"
+            elif is_fb:
+                hint = "首板强筹当前没有可导出的股票"
             else:
                 hint = (f"{range_label} 无复盘数据，请先点「开始复盘」" if scope == "all"
                         else f"{range_label}「{req.theme}」无成分股，请先复盘或检查题材名")
@@ -1162,7 +1180,7 @@ def create_app() -> FastAPI:
 
         groups = ths.group_by_theme(rows)
         skipped: list[dict] = []
-        if scope == "all" and not is_dragon:
+        if scope == "all" and not is_dragon and not is_fb:
             floor = 1 if req.include_single else int(cfg.get("export.ths.min_members", 2) or 1)
             groups, skipped = ths.filter_themes(
                 groups, floor, int(cfg.get("export.ths.max_themes", 30) or 0))
