@@ -150,8 +150,8 @@ sudo bash /opt/fupanba/deploy/setup.sh
 
 这是最容易漏的一步：
 
-- 腾讯云：轻量 → 防火墙 → 添加 TCP 8765
-- 阿里云：ECS → 安全组 → 入方向 8765
+- 腾讯云：轻量 → 防火墙 → 添加 TCP 8766
+- 阿里云：ECS → 安全组 → 入方向 8766
 
 ## 5. 日常命令
 
@@ -179,13 +179,13 @@ sudo systemctl restart fupanba
 
 ```
 fupanba.你的域名.com {
-    reverse_proxy 127.0.0.1:8765
+    reverse_proxy 127.0.0.1:8766
 }
 ```
 
 装 Caddy 放这个 Caddyfile，再把 `fupanba.service` 里的 `--host 0.0.0.0` 改成 `127.0.0.1`。
 
-国内服务器用 80/443 绑域名需要备案；不想备案就继续用「IP:8765」。
+国内服务器用 80/443 绑域名需要备案；不想备案就继续用「IP:8766」。
 
 ---
 
@@ -248,7 +248,7 @@ Pages 还没构建完（等 1–2 分钟），或者 Branch/目录选错了（�
 `docs/data/YYYY-MM-DD.json` 路径不对，或者日期不在 `index.json` 里。看浏览器控制台。
 
 **服务器打不开**
-先在服务器上 `curl -I http://127.0.0.1:8765`。通了就是安全组没放行。
+先在服务器上 `curl -I http://127.0.0.1:8766`。通了就是安全组没放行。
 
 **密码忘了**
 `cat /opt/fupanba/.service.env`

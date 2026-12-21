@@ -11,7 +11,7 @@
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/fupanba}"
-PORT="${PORT:-8765}"
+PORT="${PORT:-8766}"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 log()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -87,7 +87,7 @@ fi
 
 # ---------- 7. systemd 服务 ----------
 log "安装开机自启服务"
-sed "s|/opt/fupanba|$APP_DIR|g" "$APP_DIR/deploy/fupanba.service" > /etc/systemd/system/fupanba.service
+sed -e "s|/opt/fupanba|$APP_DIR|g" -e "s|--port [0-9][0-9]*|--port $PORT|g" "$APP_DIR/deploy/fupanba.service" > /etc/systemd/system/fupanba.service
 systemctl daemon-reload
 systemctl enable fupanba >/dev/null 2>&1
 systemctl restart fupanba

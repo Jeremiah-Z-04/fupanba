@@ -3,7 +3,7 @@
 
 职责：
   1. 把工作目录切到项目根目录，确保 src 包可导入；
-  2. 检测 127.0.0.1:8765 是否已有服务在跑，有则直接打开浏览器（幂等）；
+  2. 检测 127.0.0.1:8766 是否已有服务在跑，有则直接打开浏览器（幂等）；
   3. 无则启动 FastAPI 服务，待服务就绪后自动打开默认浏览器。
 
 手机访问：`python start.py --lan`
@@ -22,7 +22,7 @@ import webbrowser
 
 WANT_LAN = "--lan" in sys.argv
 HOST = "0.0.0.0" if WANT_LAN else os.environ.get("TH_HOST", "127.0.0.1")
-PORT = int(os.environ.get("TH_PORT", "8765") or 8765)
+PORT = int(os.environ.get("TH_PORT", "8766") or 8766)
 URL = f"http://127.0.0.1:{PORT}"
 
 if getattr(sys, "frozen", False):
@@ -81,7 +81,7 @@ def main() -> int:
                 print(f"手机访问：http://{ip}:{PORT}   （手机需连同一个 WiFi）")
                 open_browser()
                 return 0
-            print(f"8765 端口被一个只监听本机的实例占用，手机连不上。")
+            print(f"{PORT} 端口被一个只监听本机的实例占用，手机连不上。")
             print(f"请先关掉原来那个复盘吧窗口（或结束占用 {PORT} 端口的 python 进程），再运行本程序。")
             return 1
         print(f"复盘吧已在运行，打开 {URL}")

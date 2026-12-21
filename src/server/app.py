@@ -259,6 +259,16 @@ def create_app() -> FastAPI:
         except Exception:
             return {"version": ""}
 
+    @app.get("/api/market/sentiment")
+    def api_market_sentiment(date: str | None = None, days: int = 9, window: int = 60):
+        """短线市场好坏小组件的聚合数据：当日 + 最近 N 个交易日的七项原始指标。
+
+        评分/状态/信号阈值全部在组件 CONFIG 里，这里只回原始指标，改阈值不用重启后端。
+        """
+        d = _d(date)
+        from src.core.market_sentiment import build_payload
+        return build_payload(pipe.db, d, days=days, window=window)
+
     @app.get("/api/day")
     def api_day(date: str | None = None):
         """日期解析：请求日 → 实际数据日（休市日自动回退到上一交易日）。"""

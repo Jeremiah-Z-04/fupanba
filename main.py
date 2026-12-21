@@ -6,7 +6,7 @@
   python main.py run [--date ...] [--no-clip]  盘后复盘全流程（采集→聚类→龙标→导出）
   python main.py report [--date ...]           查看某日结果
   python main.py reanalyze [--days N] [--force] 用当前聚类配置重算历史题材
-  python main.py serve [--port 8765]           启动网页操作台（任务8）
+  python main.py serve [--port 8766]           启动网页操作台（任务8）
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def main() -> int:
     p_re.add_argument("--force", action="store_true", help="连有生效人工修正的日期也重算")
 
     p_serve = sub.add_parser("serve", help="启动网页操作台")
-    p_serve.add_argument("--port", type=int, default=8765)
+    p_serve.add_argument("--port", type=int, default=8766)
 
     p_volfill = sub.add_parser("volfill", help="回补全市场逐日成交量（爆量组件首次必跑）")
     p_volfill.add_argument("--days", type=int, default=20)
